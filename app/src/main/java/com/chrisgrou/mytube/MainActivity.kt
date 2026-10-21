@@ -46,6 +46,7 @@ import androidx.core.view.WindowInsetsControllerCompat
 import androidx.swiperefreshlayout.widget.SwipeRefreshLayout
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
+import java.util.Locale
 import kotlin.math.roundToInt
 
 private const val HOME_URL = "https://m.youtube.com/"
@@ -178,7 +179,18 @@ class MainActivity : AppCompatActivity() {
 
             override fun shouldOverrideUrlLoading(view: WebView, url: String): Boolean {
                 if (url.startsWith("http://") || url.startsWith("https://")) {
-                    return false
+                    val host = Uri.parse(url).host?.lowercase(Locale.ROOT) ?: ""
+                    val isInternal = INTERNAL_LINK_HOST_SUFFIXES.any { host == it || host.endsWith(".$it") }
+                    if (isInternal) return false
+                    // An external link tapped inside the page (a video description,
+                    // a community post, a comment, ...) — open it in the user's own
+                    // browser instead of loading it inside this WebView.
+                    return try {
+                        startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                        true
+                    } catch (e: ActivityNotFoundException) {
+                        false
+                    }
                 }
                 return try {
                     startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
@@ -458,6 +470,19 @@ class MainActivity : AppCompatActivity() {
 
     companion object {
         private const val STOP_SERVICE_DELAY_MS = 45_000L
+
+        // Hosts (and their subdomains) that stay inside the WebView — the
+        // app's own navigation (youtube.com itself) and Google's sign-in flow
+        // (accounts.google.com etc., matched via the broader google.com
+        // suffix so consent/verification redirects during login don't kick
+        // the user out to a browser mid-flow). Anything else tapped inside
+        // the page — a link in a video description, a community post, a
+        // comment — opens in the user's own browser instead.
+        private val INTERNAL_LINK_HOST_SUFFIXES = setOf(
+            "youtube.com",
+            "youtu.be",
+            "google.com"
+        )
     }
 
     /**

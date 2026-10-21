@@ -620,3 +620,18 @@ tap-toggle-play-pause αντί για fullscreen.
 - ⚠️ Αν το πρόβλημα ήταν σενάριο (β) (system kill χωρίς exception), το crash handler δεν θα
   δείξει τίποτα — σε αυτή την περίπτωση το debounce είναι η ουσιαστική διόρθωση. Επόμενο
   βήμα αν επιμείνει: ο χρήστης να ελέγξει το Debug log μετά το επόμενο τέτοιο περιστατικό.
+
+### 24. Εξωτερικά links ανοίγουν σε browser, όχι μέσα στο WebView (v1.7.19)
+Αίτημα του χρήστη: links μέσα στη σελίδα (περιγραφές βίντεο, community posts, σχόλια) να
+ανοίγουν στον εξωτερικό browser αντί να φορτώνουν μέσα στο MyTube.
+
+- Το `MainActivity.shouldOverrideUrlLoading` παλιότερα άφηνε **κάθε** http(s) URL να
+  φορτώσει μέσα στο WebView (`return false` χωρίς έλεγχο). Τώρα ελέγχει το host του URL: αν
+  ταιριάζει με `INTERNAL_LINK_HOST_SUFFIXES` (`youtube.com`, `youtu.be`, `google.com` — το
+  τελευταίο καλύπτει ευρέως το login flow: `accounts.google.com`, cookie-consent redirects,
+  κ.λπ., ώστε να μην "πετάει έξω" τον χρήστη στη μέση της σύνδεσης), μένει μέσα στην
+  εφαρμογή (`return false`) όπως πριν· διαφορετικά ανοίγει με `Intent.ACTION_VIEW` στον
+  προεπιλεγμένο browser (`return true`, άρα το WebView δεν το φορτώνει καθόλου).
+- Δεν επηρεάζει resource loads (video streams από `googlevideo.com`, thumbnails, κ.λπ.) —
+  αυτά περνάνε μέσα από `shouldInterceptRequest`, όχι `shouldOverrideUrlLoading` (που
+  καλείται μόνο για top-level navigation, π.χ. tap σε link, redirect σελίδας).
