@@ -253,6 +253,29 @@ object FeedScript {
   document.addEventListener('loadedmetadata', function(e) { applyPreferredQuality(e.target); }, true);
   document.addEventListener('playing', function(e) { applyPreferredQuality(e.target); }, true);
 
+  // ---------------------------------------------------------------------------
+  // Remember the user's last volume/mute, so each new video opens the same
+  // way instead of resetting to full volume every time.
+  // ---------------------------------------------------------------------------
+  function applyPreferredVolume(videoEl) {
+    if (!videoEl || videoEl.getAttribute('data-mytube-volume-applied') === '1') return;
+    try {
+      var volume = window.MyTubeNative.getPreferredVolume();
+      var muted = window.MyTubeNative.isPreferredMuted();
+      if (typeof volume === 'number' && volume >= 0 && volume <= 1) videoEl.volume = volume;
+      videoEl.muted = !!muted;
+      videoEl.setAttribute('data-mytube-volume-applied', '1');
+    } catch (e) {}
+  }
+
+  function savePreferredVolume(videoEl) {
+    if (!videoEl) return;
+    try { window.MyTubeNative.setPreferredVolume(videoEl.volume, videoEl.muted); } catch (e) {}
+  }
+
+  document.addEventListener('loadedmetadata', function(e) { applyPreferredVolume(e.target); }, true);
+  document.addEventListener('volumechange', function(e) { savePreferredVolume(e.target); }, true);
+
   var POST_SELECTOR = 'ytm-backstage-post-thread-renderer, ytm-backstage-post-renderer, ytm-post-multi-image-renderer, ytm-shared-post-renderer';
   var ITEM_WRAPPER_SELECTOR = 'ytm-rich-section-renderer, ytm-rich-item-renderer, ytm-item-section-renderer > div';
 
@@ -408,9 +431,9 @@ object FeedScript {
   document.addEventListener('playing', function(e) { reportVideoAspect(e.target); }, true);
   document.addEventListener('resize', function(e) { reportVideoAspect(e.target); }, true);
 
-  // Shared by __mytubeVideoIsPortrait and __mytubeEnterFullscreenIfLandscapeVideo
-  // below: picks the video most likely to be "the one the user is watching" —
-  // prefers one that's playing, then the largest.
+  // Shared by __mytubeVideoIsPortrait and __mytubeTogglePlayback below: picks
+  // the video most likely to be "the one the user is watching" — prefers one
+  // that's playing, then the largest.
   function findActiveVideo() {
     var videos = document.querySelectorAll('video');
     var best = null;
@@ -434,118 +457,19 @@ object FeedScript {
     return best.videoHeight > best.videoWidth;
   };
 
-  // Called by native (MainActivity.onConfigurationChanged) when the device is
-  // rotated to landscape while not already in fullscreen: automatically enters
-  // fullscreen for whatever landscape-shaped video is currently playing, the
-  // same way rotating while watching already behaves in a real mobile browser.
-  //
-  // Clicks YouTube's own fullscreen button rather than calling
-  // video.requestFullscreen() directly: calling the browser API ourselves does
-  // put the video in fullscreen, but skips YouTube's own fullscreen-entry code
-  // (setting up its custom controls overlay, tap-to-show-controls handling,
-  // etc.) — the video plays, but with none of YouTube's own touch handling
-  // layered on top, so a bare tap falls through to the browser's native
-  // default of tap-to-pause instead. Going through the real button makes
-  // YouTube's own click handler do the work, same as tapping it by hand.
-  var FULLSCREEN_BUTTON_SELECTOR = '.ytp-fullscreen-button, .ytp-fullscreen-control, ' +
-    'button[aria-label*="Πλήρης οθόνη"], button[aria-label*="Fullscreen" i], ' +
-    'button[aria-label*="Full screen" i], button[title*="Fullscreen" i]';
-  // Right at the moment of rotation, the player's controls overlay (including
-  // the fullscreen button) may not exist in the DOM yet — on mobile YouTube it
-  // looks like it's only fully (re)built once the player itself is interacted
-  // with, which is why tapping the video first before rotating was masking
-  // this: that tap did the same lazy setup this would otherwise be racing.
-  // So retry for a couple of seconds instead of giving up after one check.
-  // Captured fsdebug logs showed the failing case isn't a missing button or a
-  // gesture rejection — it's the video simply not having loaded yet (still
-  // readyState 0 / "waiting" from a fresh play() call, ~9s from a slow-ish
-  // load in one capture). 2s wasn't enough margin; ~12s covers a much wider
-  // range of load times while staying a bounded, cheap poll.
-  var FULLSCREEN_RETRY_MS = 250;
-  var FULLSCREEN_RETRY_ATTEMPTS = 48; // ~12s total
-
-  // TEMPORARY diagnostic logging for "auto-fullscreen on rotate still doesn't
-  // trigger" — same DebugLog/copy-button mechanism as the seek-pause bug.
-  // Remove once the real cause is found.
-  function mtFsLog(message) {
+  // Called by native (PlaybackControl.toggleHandler, wired up in
+  // MainActivity) when the user taps play/pause on the media notification or
+  // a lock-screen/bluetooth media button — there's no other way for the
+  // service to reach the page's actual <video>. mediaPlaybackRequiresUserGesture
+  // is already off, so a plain play()/pause() call works fine here, unlike
+  // the Fullscreen API's gesture requirement that sank the auto-fullscreen
+  // attempt.
+  window.__mytubeTogglePlayback = function() {
     try {
-      var line = 'MyTube[fsdebug] ' + message;
-      console.log(line);
-      if (window.MyTubeNative && window.MyTubeNative.logDebug) {
-        window.MyTubeNative.logDebug(line);
-      }
+      var video = findActiveVideo();
+      if (!video) return;
+      if (video.paused) { video.play(); } else { video.pause(); }
     } catch (e) {}
-  }
-
-  window.__mytubeEnterFullscreenIfLandscapeVideo = function() {
-    mtFsLog('called');
-    var attempt = 0;
-    function tryEnter() {
-      attempt++;
-      try {
-        if (document.fullscreenElement) { mtFsLog('attempt=' + attempt + ' already fullscreen'); return true; }
-        var video = findActiveVideo();
-        if (!video) { mtFsLog('attempt=' + attempt + ' no video found'); return false; }
-        if (video.paused || video.ended) {
-          mtFsLog('attempt=' + attempt + ' video paused=' + video.paused + ' ended=' + video.ended);
-          return false;
-        }
-        if (video.videoHeight >= video.videoWidth) {
-          mtFsLog('attempt=' + attempt + ' portrait video ' + video.videoWidth + 'x' + video.videoHeight + ', skipping');
-          return true;
-        }
-        var button = document.querySelector(FULLSCREEN_BUTTON_SELECTOR);
-        if (button) {
-          var desc = (button.tagName || '?') +
-            ' class="' + (button.className || '') + '"' +
-            ' aria-label="' + (button.getAttribute('aria-label') || '') + '"' +
-            ' title="' + (button.getAttribute('title') || '') + '"' +
-            ' visible=' + (button.offsetParent !== null) +
-            ' disabled=' + !!button.disabled;
-          // DISABLED (see PROJECT_CONTENT.md): neither a JS .click() nor a
-          // native synthetic touch (with SOURCE_TOUCHSCREEN set) actually
-          // engaged fullscreen — confirmed by captured logs both times. Worse,
-          // the synthetic touch sometimes landed as an ordinary tap-on-video
-          // instead (toggling play/pause) rather than hitting the button,
-          // which is an active regression, not just "doesn't work". Rather
-          // than keep guessing at coordinates/timing, this now only logs what
-          // it *would* have tapped, and does nothing further — the user has
-          // to tap the real fullscreen button themselves. Diagnostic logging
-          // stays in case this gets revisited.
-          var rect = button.getBoundingClientRect();
-          var cx = rect.left + rect.width / 2;
-          var cy = rect.top + rect.height / 2;
-          mtFsLog('attempt=' + attempt + ' found button (auto-tap disabled): ' + desc + ' at (' + cx + ',' + cy + ')');
-          return true;
-        }
-        // No button found yet. Once we've retried a few times, fall back to
-        // the direct API call rather than keep waiting indefinitely — enters
-        // fullscreen without YouTube's own controls layered on top (the
-        // tap-to-pause quirk noted above), but that's better than nothing.
-        if (attempt >= FULLSCREEN_RETRY_ATTEMPTS) {
-          mtFsLog('attempt=' + attempt + ' no button found, falling back to requestFullscreen()');
-          var request = video.requestFullscreen || video.webkitRequestFullscreen ||
-            video.webkitEnterFullscreen;
-          if (request) {
-            try {
-              request.call(video);
-              mtFsLog('requestFullscreen() call did not throw');
-            } catch (reqErr) {
-              mtFsLog('requestFullscreen() threw: ' + reqErr);
-            }
-          } else {
-            mtFsLog('no requestFullscreen-like method on video element');
-          }
-          return true;
-        }
-        mtFsLog('attempt=' + attempt + ' no fullscreen button yet, retrying');
-        return false;
-      } catch (e) { mtFsLog('attempt=' + attempt + ' exception: ' + e); return true; }
-    }
-    if (tryEnter()) return;
-    var timer = setInterval(function() {
-      if (tryEnter() || attempt >= FULLSCREEN_RETRY_ATTEMPTS) clearInterval(timer);
-    }, FULLSCREEN_RETRY_MS);
   };
 
   var observer = new MutationObserver(function() { tick(); });

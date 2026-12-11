@@ -20,7 +20,6 @@ class WebAppInterface(
     private val onSetPullToRefreshAllowed: (Boolean) -> Unit,
     private val onVideoPlayingChanged: (Boolean) -> Unit,
     private val onVideoAspectChanged: (isPortrait: Boolean) -> Unit,
-    private val onTapFullscreenButton: (cssX: Double, cssY: Double) -> Unit,
 ) {
 
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -72,15 +71,19 @@ class WebAppInterface(
         DebugLog.add(message)
     }
 
-    // A JS .click() on YouTube's fullscreen button invokes its handler but
-    // doesn't carry real browser "user activation" — confirmed by a captured
-    // debug log where a correct, visible, enabled button was clicked yet
-    // fullscreen never engaged. So instead this asks native to dispatch a
-    // genuine synthetic touch (a real MotionEvent through the WebView's
-    // actual input pipeline) at the button's on-screen position, which does
-    // count as a real gesture. See MainActivity.tapFullscreenButton.
+    // Last volume/mute the user left a video at, so the next one opens the
+    // same way instead of resetting to full volume every time. Read once per
+    // video (loadedmetadata) and written on the page's own 'volumechange'.
     @JavascriptInterface
-    fun tapFullscreenButton(cssX: Double, cssY: Double) {
-        mainHandler.post { onTapFullscreenButton(cssX, cssY) }
+    fun getPreferredVolume(): Double = Prefs(context).videoVolume.toDouble()
+
+    @JavascriptInterface
+    fun isPreferredMuted(): Boolean = Prefs(context).videoMuted
+
+    @JavascriptInterface
+    fun setPreferredVolume(volume: Double, muted: Boolean) {
+        val prefs = Prefs(context)
+        prefs.videoVolume = volume.toFloat().coerceIn(0f, 1f)
+        prefs.videoMuted = muted
     }
 }

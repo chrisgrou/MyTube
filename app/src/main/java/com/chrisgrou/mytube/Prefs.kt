@@ -26,6 +26,15 @@ class Prefs(context: Context) {
         get() = sp.getString(KEY_VIDEO_QUALITY, VideoQuality.AUTO.id) ?: VideoQuality.AUTO.id
         set(value) = sp.edit().putString(KEY_VIDEO_QUALITY, value).apply()
 
+    /** Last volume (0f..1f) and mute state the user left a video at. */
+    var videoVolume: Float
+        get() = sp.getFloat(KEY_VIDEO_VOLUME, 1f)
+        set(value) = sp.edit().putFloat(KEY_VIDEO_VOLUME, value).apply()
+
+    var videoMuted: Boolean
+        get() = sp.getBoolean(KEY_VIDEO_MUTED, false)
+        set(value) = sp.edit().putBoolean(KEY_VIDEO_MUTED, value).apply()
+
     /** Version code the app was at last time we recorded a history entry. */
     var lastRecordedVersionCode: Int
         get() = sp.getInt(KEY_LAST_VERSION_CODE, -1)
@@ -74,6 +83,8 @@ class Prefs(context: Context) {
         private const val KEY_HIDE_IMAGE_POSTS = "hide_image_posts"
         private const val KEY_BLOCK_ADS = "block_ads"
         private const val KEY_VIDEO_QUALITY = "video_quality"
+        private const val KEY_VIDEO_VOLUME = "video_volume"
+        private const val KEY_VIDEO_MUTED = "video_muted"
         private const val KEY_LAST_VERSION_CODE = "last_version_code"
         private const val KEY_HISTORY = "update_history"
         private const val KEY_LAST_CRASH = "last_crash_info"

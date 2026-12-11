@@ -14,12 +14,9 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
-import android.os.SystemClock
 import android.provider.Settings
 import android.view.Gravity
-import android.view.InputDevice
 import android.view.KeyEvent
-import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
@@ -74,11 +71,30 @@ class MainActivity : AppCompatActivity() {
     private var pendingVolume: Float? = null
 
     /**
+     * Brightness used to read its running value back from window.attributes
+     * each call instead of tracking it locally like pendingVolume — that
+     * meant it trusted whatever the Window reported mid-gesture, right after
+     * a rotation's own relayout, where attributes can be transiently stale.
+     * Reported bug: the gesture only ever increased brightness, or on a
+     * second drag reverted to the value it started from. Tracking it the
+     * same way as pendingVolume (never reading the value back, always
+     * trusting our own running total) sidesteps that regardless of the
+     * precise cause.
+     */
+    private var pendingBrightness: Float? = null
+
+    /**
      * Shape of the most recently played video, reported from the page. Decides
      * which way fullscreen rotates; null until a video reports its dimensions,
      * in which case landscape is assumed (the common case).
      */
     private var lastVideoIsPortrait: Boolean? = null
+
+    /** Mirrors the page's play/pause state; used by onConfigurationChanged below. */
+    private var videoCurrentlyPlaying = false
+
+    /** Whether onConfigurationChanged hid the system bars itself (vs. true fullscreen). */
+    private var autoLandscapeActive = false
 
     /**
      * Read by shouldInterceptRequest, which the WebView calls on a background
@@ -146,14 +162,24 @@ class MainActivity : AppCompatActivity() {
                 context = this,
                 onSetPullToRefreshAllowed = { allowed -> swipeRefresh.isEnabled = allowed },
                 onVideoPlayingChanged = { playing ->
+                    videoCurrentlyPlaying = playing
                     keepScreenOn(playing)
                     setPlaybackServiceRunning(playing)
                 },
                 onVideoAspectChanged = { isPortrait -> lastVideoIsPortrait = isPortrait },
-                onTapFullscreenButton = { cssX, cssY -> tapFullscreenButton(cssX, cssY) },
             ),
             "MyTubeNative"
         )
+
+        // PlaybackService has no direct reference to the WebView — this is how
+        // a tap on the media notification's play/pause button (or a lock-
+        // screen/bluetooth media button) reaches the actual page.
+        PlaybackControl.toggleHandler = {
+            webView.evaluateJavascript(
+                "window.__mytubeTogglePlayback && window.__mytubeTogglePlayback();",
+                null
+            )
+        }
 
         // The primary injection path: runs before any of the page's own scripts,
         // for every navigation including SPA soft-navigations — far more reliable
@@ -330,6 +356,7 @@ class MainActivity : AppCompatActivity() {
         }
         container.onDragEnd = {
             pendingVolume = null
+            pendingBrightness = null
             indicator.visibility = View.GONE
         }
 
@@ -399,6 +426,7 @@ class MainActivity : AppCompatActivity() {
         fullscreenContainer?.let { decor.removeView(it) }
         fullscreenContainer = null
         pendingVolume = null
+        pendingBrightness = null
         webView.visibility = View.VISIBLE
 
         WindowInsetsControllerCompat(window, window.decorView)
@@ -423,14 +451,13 @@ class MainActivity : AppCompatActivity() {
         val fraction = -deltaPixels / (containerHeight * 0.7f)
 
         if (onLeftHalf) {
-            val attributes = window.attributes
-            val current = if (attributes.screenBrightness >= 0f) {
-                attributes.screenBrightness
-            } else {
-                systemBrightness()
+            val current = pendingBrightness ?: run {
+                val attributes = window.attributes
+                if (attributes.screenBrightness >= 0f) attributes.screenBrightness else systemBrightness()
             }
             val next = (current + fraction).coerceIn(0.01f, 1f)
-            window.attributes = attributes.apply { screenBrightness = next }
+            pendingBrightness = next
+            window.attributes = window.attributes.apply { screenBrightness = next }
             showIndicator(indicator, getString(R.string.brightness_indicator, (next * 100).roundToInt()))
         } else {
             val audioManager = getSystemService(AUDIO_SERVICE) as AudioManager
@@ -490,18 +517,19 @@ class MainActivity : AppCompatActivity() {
      * WebView's audio playing) once the app is backgrounded or the screen locks;
      * see its own doc comment for why a foreground service is what that takes.
      *
-     * Guarded against redundant calls: onVideoPlayingChanged(true) fires on
-     * every 'playing' event, not just the first one for a given video (resume
-     * after pause, recovering from buffering, a quality change reapplying...).
-     * Calling startForegroundService again each time re-invokes the service's
-     * onStartCommand, which used to re-request audio focus every single time —
-     * that repeated re-acquisition was stealing focus back from the WebView's
-     * own already-playing video, which reacted by auto-pausing itself within
-     * milliseconds (the "tap play, it plays for an instant, then pauses again"
-     * bug). PlaybackService itself now also guards against a redundant
-     * request as a second line of defense, but not calling
-     * startForegroundService at all when already running avoids the
-     * onStartCommand round-trip entirely.
+     * onVideoPlayingChanged(true) fires on every 'playing' event, not just the
+     * first one for a given video (resume after pause, recovering from
+     * buffering, a quality change reapplying...) — when the service is
+     * already running, each of those is just a state refresh (plain
+     * startService, not startForegroundService) so the notification/media
+     * session reflect "playing" correctly, not a fresh start. Only the very
+     * first start uses startForegroundService, which used to matter a lot
+     * more: PlaybackService used to request its own audio focus on every
+     * onStartCommand, and that repeated re-acquisition was stealing focus
+     * back from the WebView's own already-playing video, auto-pausing it
+     * within milliseconds. That's moot now — the service doesn't touch audio
+     * focus at all anymore — but the distinction (fresh start vs. state
+     * refresh) stays useful for the notification/media session's sake.
      *
      * Stopping is debounced by STOP_SERVICE_DELAY_MS: a real pause (the user
      * tapping pause, the video ending) shouldn't keep the foreground service
@@ -521,11 +549,25 @@ class MainActivity : AppCompatActivity() {
     private fun setPlaybackServiceRunning(running: Boolean) {
         if (running) {
             handler.removeCallbacks(stopServiceRunnable)
-            if (playbackServiceRunning) return
+            val intent = Intent(this, PlaybackService::class.java).putExtra(PlaybackService.EXTRA_PLAYING, true)
+            if (playbackServiceRunning) {
+                // Already running — this is a resume/retrigger, not a fresh
+                // start. A plain startService (not startForegroundService) is
+                // enough: it still reaches onStartCommand to refresh the
+                // notification/media session to "playing", without the
+                // first-call ceremony.
+                startService(intent)
+                return
+            }
             playbackServiceRunning = true
-            ContextCompat.startForegroundService(this, Intent(this, PlaybackService::class.java))
+            ContextCompat.startForegroundService(this, intent)
         } else {
             if (!playbackServiceRunning) return
+            // Reflect "paused" on the notification/lock screen right away,
+            // even though the service itself keeps running a bit longer (see
+            // stopServiceRunnable's doc comment below) in case this is just a
+            // brief interruption.
+            startService(Intent(this, PlaybackService::class.java).putExtra(PlaybackService.EXTRA_PLAYING, false))
             handler.removeCallbacks(stopServiceRunnable)
             handler.postDelayed(stopServiceRunnable, STOP_SERVICE_DELAY_MS)
         }
@@ -565,60 +607,39 @@ class MainActivity : AppCompatActivity() {
 
     /**
      * The manifest declares configChanges for orientation, so rotating doesn't
-     * recreate the Activity — this is the hook that fires instead. Rotating to
-     * landscape while a landscape-shaped video is playing (and we're not
-     * already in fullscreen) auto-enters fullscreen for it, the same way a
-     * real mobile browser does. The injected script locates YouTube's own
-     * fullscreen button and asks us to tap it (tapFullscreenButton below) —
-     * a JS .click() doesn't carry a real gesture, confirmed by a captured
-     * debug log where a correct, visible, enabled button was clicked yet
-     * fullscreen never engaged.
+     * recreate the Activity — this is the hook that fires instead.
+     *
+     * Earlier versions tried to trigger YouTube's own HTML5 Fullscreen API on
+     * rotation (clicking the real fullscreen button, then a native synthetic
+     * touch) — abandoned after 8 attempts: Chromium's Fullscreen API
+     * consistently refused to engage for a script- or synthetic-input-
+     * triggered request (confirmed by captured debug logs each time), and the
+     * synthetic touch sometimes mis-landed on the video itself, toggling
+     * play/pause instead.
+     *
+     * This replaces that with something that doesn't fight the browser's
+     * gesture requirements at all: rotating to landscape while a
+     * landscape-shaped video is playing just hides the system bars natively
+     * (the same WindowInsetsController call "real" fullscreen already uses),
+     * no page JS involved. The page's own responsive layout already widens
+     * the video to fill the landscape width on its own — this only adds the
+     * immersive chrome that was missing. It's not identical to true
+     * fullscreen (YouTube's own in-page fullscreen controls/overlay aren't
+     * active), but it's reliable, which the gesture-based approach never was.
      */
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
         if (customView != null) return
-        if (newConfig.orientation != Configuration.ORIENTATION_LANDSCAPE) return
-        webView.evaluateJavascript(
-            "window.__mytubeEnterFullscreenIfLandscapeVideo && window.__mytubeEnterFullscreenIfLandscapeVideo();",
-            null
-        )
-    }
-
-    /**
-     * Dispatches a real synthetic touch (MotionEvent ACTION_DOWN then
-     * ACTION_UP) at the given position through the WebView's actual input
-     * pipeline — unlike a JS .click(), this does carry genuine browser "user
-     * activation", letting YouTube's own fullscreen-button handler succeed
-     * where a script-simulated click was silently refused. (cssX, cssY) are
-     * CSS pixels relative to the page viewport, as reported by the button's
-     * getBoundingClientRect() — converted here to device pixels, the
-     * coordinate space dispatchTouchEvent expects.
-     */
-    private fun tapFullscreenButton(cssX: Double, cssY: Double) {
-        val density = resources.displayMetrics.density
-        val x = (cssX * density).toFloat()
-        val y = (cssY * density).toFloat()
-        val downTime = SystemClock.uptimeMillis()
-        val downEvent = MotionEvent.obtain(downTime, downTime, MotionEvent.ACTION_DOWN, x, y, 0)
-        val upEvent = MotionEvent.obtain(
-            downTime, SystemClock.uptimeMillis(), MotionEvent.ACTION_UP, x, y, 0
-        )
-        // MotionEvent.obtain() defaults to SOURCE_UNKNOWN, not
-        // SOURCE_TOUCHSCREEN — a first attempt without this still didn't
-        // register as a genuine gesture with Chromium's Fullscreen API check
-        // (confirmed by a captured debug log: correct coordinates, event
-        // dispatched, fullscreenElement still null after). Explicitly marking
-        // it as touchscreen-sourced is a known requirement for synthetic
-        // touches to be treated as trusted input rather than silently inert.
-        downEvent.source = InputDevice.SOURCE_TOUCHSCREEN
-        upEvent.source = InputDevice.SOURCE_TOUCHSCREEN
-        try {
-            val downConsumed = webView.dispatchTouchEvent(downEvent)
-            val upConsumed = webView.dispatchTouchEvent(upEvent)
-            DebugLog.add("MyTube[fsdebug] native tap at ($x,$y) downConsumed=$downConsumed upConsumed=$upConsumed")
-        } finally {
-            downEvent.recycle()
-            upEvent.recycle()
+        if (newConfig.orientation == Configuration.ORIENTATION_LANDSCAPE) {
+            if (!videoCurrentlyPlaying || lastVideoIsPortrait == true) return
+            autoLandscapeActive = true
+            WindowInsetsControllerCompat(window, window.decorView).apply {
+                systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                hide(WindowInsetsCompat.Type.systemBars())
+            }
+        } else if (autoLandscapeActive) {
+            autoLandscapeActive = false
+            WindowInsetsControllerCompat(window, window.decorView).show(WindowInsetsCompat.Type.systemBars())
         }
     }
 
@@ -643,6 +664,7 @@ class MainActivity : AppCompatActivity() {
         // is gone.
         handler.removeCallbacks(stopServiceRunnable)
         stopServiceRunnable.run()
+        PlaybackControl.toggleHandler = null
         (webView.parent as? ViewGroup)?.removeView(webView)
         webView.destroy()
         super.onDestroy()

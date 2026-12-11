@@ -635,3 +635,76 @@ tap-toggle-play-pause αντί για fullscreen.
 - Δεν επηρεάζει resource loads (video streams από `googlevideo.com`, thumbnails, κ.λπ.) —
   αυτά περνάνε μέσα από `shouldInterceptRequest`, όχι `shouldOverrideUrlLoading` (που
   καλείται μόνο για top-level navigation, π.χ. tap σε link, redirect σελίδας).
+
+### 25. v1.8.0 — media notification controls, remember volume, brightness fix, auto-landscape v2
+Τέσσερα ξεχωριστά αιτήματα σε ένα μήνυμα: (1) media notification controls [αρχικά
+αναβλημένο από το background-audio feature], (4) remember volume/mute [δική μου πρόταση,
+αποδεκτή], fix στο gesture φωτεινότητας, και re-request του auto-fullscreen-on-rotate.
+
+**1. Media notification controls** (`PlaybackService.kt`, `PlaybackControl.kt`)
+- Νέο dependency `androidx.media:media:1.7.0` για `MediaSessionCompat`/
+  `PlaybackStateCompat`/`androidx.media.app.NotificationCompat.MediaStyle` (προσοχή: αυτές
+  οι κλάσεις ζουν ακόμα κάτω από το πακέτο `android.support.v4.media.session.*`, όχι
+  `androidx.media.session.*` — ιστορική ιδιορρυθμία της βιβλιοθήκης, δεν μετονομάστηκε ποτέ
+  σε jetified namespace).
+- `PlaybackService` δημιουργεί `MediaSessionCompat` στο `onCreate`, με callback
+  `onPlay`/`onPause` που καλεί `PlaybackControl.toggleHandler`. Η notification πλέον έχει
+  ένα action (play ή pause icon ανάλογα με την κατάσταση) μέσω `MediaStyle` συνδεδεμένο στο
+  session token — εμφανίζεται και στην οθόνη κλειδώματος.
+- Το "πρόβλημα" της αρχιτεκτονικής: το Service δεν έχει καμία απευθείας αναφορά στο WebView
+  για να κάνει πραγματικά toggle το βίντεο. Λύση: `PlaybackControl` (νέο singleton object,
+  ίδιο pattern με `DebugLog`) με ένα `var toggleHandler: (() -> Unit)?` που θέτει το
+  `MainActivity` στο `onCreate` (καλεί `window.__mytubeTogglePlayback()` μέσω
+  `evaluateJavascript`) και καθαρίζει στο `onDestroy`.
+- `FeedScript.kt`: νέα `window.__mytubeTogglePlayback` function — βρίσκει το ενεργό video
+  (`findActiveVideo()`, ήδη υπήρχε) και καλεί `.play()`/`.pause()` ανάλογα. Δουλεύει χωρίς
+  πρόβλημα user-gesture (σε αντίθεση με το Fullscreen API) επειδή το
+  `mediaPlaybackRequiresUserGesture` είναι ήδη `false` στις ρυθμίσεις του WebView.
+- `MainActivity.setPlaybackServiceRunning` ξαναδουλεύτηκε ώστε κάθε αλλαγή playing state
+  (ακόμα κι όταν το service ήδη τρέχει) να στέλνει state-update intent
+  (`EXTRA_PLAYING`) που ανανεώνει τη notification/media session — πριν, η παλιά "guard
+  against redundant calls" λογική σταματούσε εντελώς τέτοιες επαναλήψεις (είχε νόημα τότε
+  για να μην ξαναζητείται audio focus, αλλά αυτό δεν ισχύει πια αφού αφαιρέθηκε εντελώς το
+  audio focus request). Ξεχωρίζει "fresh start" (πρώτη φορά, `startForegroundService`) από
+  "state refresh" (ήδη τρέχει, απλό `startService`).
+
+**4. Remember volume/mute** (`Prefs.kt`, `WebAppInterface.kt`, `FeedScript.kt`)
+- `Prefs.videoVolume` (Float, default 1f) + `Prefs.videoMuted` (Boolean, default false).
+- Bridge: `getPreferredVolume()`, `isPreferredMuted()`, `setPreferredVolume(volume, muted)`.
+- JS: `applyPreferredVolume(videoEl)` στο `loadedmetadata` (μία φορά ανά βίντεο, guard
+  attribute ίδιο pattern με το quality) διαβάζει + εφαρμόζει· `savePreferredVolume(videoEl)`
+  στο `volumechange` event αποθηκεύει. Ίδιο σχήμα με το already-υπάρχον quality feature.
+
+**Fix: gesture φωτεινότητας μόνο αύξανε (`MainActivity.kt`)**
+- Η ένταση ήδη δούλευε σωστά γιατί κρατάει `pendingVolume: Float?` ως δικό της running
+  state μέσα στο gesture, ποτέ δεν διαβάζει πίσω από το `AudioManager` ενδιάμεσα. Η
+  φωτεινότητα αντίθετα διάβαζε κάθε φορά `window.attributes.screenBrightness` — πιθανή
+  στιγμιαία "stale" τιμή (π.χ. ακριβώς μετά από rotation/relayout) θα εξηγούσε το
+  αναφερόμενο σύμπτωμα ("μόνο αυξάνει, ή επιστρέφει στην αρχική τιμή"). Προστέθηκε
+  `pendingBrightness: Float?`, ίδιο pattern με το `pendingVolume` — μηδενίζεται στα ίδια
+  σημεία (`onDragEnd`, `exitFullscreen`).
+
+**Auto-landscape v2: εντελώς διαφορετική τακτική (`MainActivity.onConfigurationChanged`)**
+Μετά από 8 συνολικά αποτυχημένες προσπάθειες (βλ. ενότητες 11, 14, 15, 17-22) να
+ενεργοποιηθεί το πραγματικό HTML5 fullscreen του YouTube μέσω rotation — το Fullscreen API
+αρνιόταν σταθερά οποιοδήποτε αίτημα που δεν προερχόταν από γνήσιο, OS-level user gesture,
+ανεξάρτητα από το πόσο "αληθοφανές" το κάναμε (direct API call, πραγματικό button click,
+native synthetic MotionEvent με σωστό source flag) — η λειτουργία εγκαταλείπει εντελώς
+αυτή την κατεύθυνση.
+
+- **Νέα τακτική**: αντί να προσπαθούμε να πείσουμε το Chromium ότι έγινε πραγματικό
+  fullscreen request, απλά κρύβουμε τα system bars (`WindowInsetsControllerCompat`, ίδιο
+  API με το πραγματικό fullscreen) στο `onConfigurationChanged` όταν η συσκευή γυρίσει σε
+  landscape ενώ παίζει ένα landscape-shaped video (`videoCurrentlyPlaying` νέο field,
+  ενημερώνεται από το `onVideoPlayingChanged` callback) και δεν είμαστε ήδη σε πραγματικό
+  fullscreen (`customView == null`). Επιστρέφουν στο portrait (`autoLandscapeActive` flag
+  για να ξέρουμε αν εμείς τα κρύψαμε, όχι το πραγματικό fullscreen flow).
+- Καμία εξάρτηση από τη σελίδα καθόλου — 100% native window management, μηδενικό ρίσκο του
+  είδους "λάθος tap landed on video" που προκάλεσε το προηγούμενο regression.
+- Το video ήδη φαρδαίνει μόνο του σε landscape (το δικό του responsive CSS του YouTube, το
+  είδαμε ήδη σε screenshot του χρήστη) — αυτό το feature απλά προσθέτει το immersive chrome
+  που έλειπε, όχι τα controls/overlay του πραγματικού YouTube fullscreen player.
+- **Καθαρίστηκε όλος ο παλιός κώδικας** της προηγούμενης προσέγγισης: το
+  `__mytubeEnterFullscreenIfLandscapeVideo` JS function (μαζί με το button-selector/retry-
+  loop/fsdebug logging του), το native `tapFullscreenButton` (synthetic MotionEvent
+  dispatch) και το αντίστοιχο bridge method — όλα dead code πλέον, αφαιρέθηκαν εντελώς.
