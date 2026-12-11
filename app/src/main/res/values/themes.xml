@@ -15,4 +15,17 @@
         <item name="android:navigationBarColor" tools:targetApi="21">@color/black</item>
         <item name="android:windowLayoutInDisplayCutoutMode" tools:targetApi="28">shortEdges</item>
     </style>
+
+    <!-- Outlined, not filled: Theme.MyTube's colorPrimary is near-black, so a
+         default filled MaterialButton's background disappears entirely
+         against the screen's own black background (text with no visible
+         button chrome at all). An outline + accent-colored text stays
+         visible regardless. textAllCaps off to match the sentence-case text
+         used everywhere else in Settings. -->
+    <style name="Widget.MyTube.Button" parent="Widget.MaterialComponents.Button.OutlinedButton">
+        <item name="android:textColor">@color/youtube_red</item>
+        <item name="android:textAllCaps">false</item>
+        <item name="strokeColor">@color/youtube_red</item>
+        <item name="rippleColor">@color/youtube_red</item>
+    </style>
 </resources>

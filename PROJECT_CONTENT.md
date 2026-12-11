@@ -708,3 +708,27 @@ native synthetic MotionEvent με σωστό source flag) — η λειτουρ�
   `__mytubeEnterFullscreenIfLandscapeVideo` JS function (μαζί με το button-selector/retry-
   loop/fsdebug logging του), το native `tapFullscreenButton` (synthetic MotionEvent
   dispatch) και το αντίστοιχο bridge method — όλα dead code πλέον, αφαιρέθηκαν εντελώς.
+
+### 26. Redesign Ρυθμίσεων (v1.8.1)
+Ο χρήστης ανέφερε "το μενού των ρυθμίσεων είναι χάλια" με screenshot. Εντοπίστηκε η
+πραγματική αιτία: `Theme.MyTube`'s `colorPrimary` είναι `@color/black` (σχεδόν μαύρο, για
+την αισθητική του WebView) — ένα default γεμισμένο `MaterialButton` χρησιμοποιεί
+`colorPrimary` ως φόντο, άρα ήταν μαύρο πάνω σε μαύρο, ουσιαστικά αόρατο· έμενε μόνο το
+κεφαλαιοποιημένο κείμενο (default `textAllCaps` των Material buttons).
+
+- **Fix**: νέο style `Widget.MyTube.Button` (σε `themes.xml`), βασισμένο σε
+  `Widget.MaterialComponents.Button.OutlinedButton` — ορατό περίγραμμα + κείμενο σε
+  `youtube_red`, `textAllCaps=false`. Εφαρμόστηκε σε όλα τα κουμπιά του Settings layout.
+- **Header**: το `SettingsActivity` χρησιμοποιεί το ίδιο `NoActionBar`/`windowNoTitle` θέμα
+  με το MainActivity (καμία δική του παραλλαγή), άρα δεν είχε καθόλου ορατό τίτλο ή τρόπο
+  επιστροφής πέρα από το system back gesture. Προστέθηκε μια απλή header row (τίτλος +
+  κουμπί πίσω, νέο `ic_arrow_back.xml` vector) πάνω από το scrollable περιεχόμενο —
+  το root layout άλλαξε από ένα μόνο `NestedScrollView` σε vertical `LinearLayout`
+  (header + `NestedScrollView` με `layout_weight="1"`).
+- **Ιστορικό ενημερώσεων**: το `renderHistory()` εμφάνιζε ΟΛΕΣ τις εγγραφές — μεγαλώνει
+  επ' άπειρον σε κάθε νέο build. Περιορίστηκε στις `HISTORY_ENTRIES_SHOWN = 6` πιο
+  πρόσφατες, με μια γραμμή "+N παλαιότερες" αν υπάρχουν κι άλλες.
+- ⚠️ Η ευρύτερη αιτία του "μεγάλου κενού" στην κορυφή της οθόνης (απ' το screenshot του
+  χρήστη) δεν επιβεβαιώθηκε με σιγουριά — πιθανότατα βελτιώνεται απλά με την προσθήκη
+  ουσιαστικού header περιεχομένου εκεί, αλλά δεν αποκλείεται να χρειαστεί περαιτέρω
+  διόρθωση αν ο χρήστης το ξαναδεί μετά το update.

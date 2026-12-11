@@ -2,6 +2,7 @@
 <resources>
     <string name="app_name">MyTube</string>
     <string name="settings_title">Ρυθμίσεις MyTube</string>
+    <string name="back">Πίσω</string>
 
     <string name="pref_filter_title">Απόκρυψη posts με εικόνες</string>
     <string name="pref_filter_summary">Κρύβει τα community posts που δείχνουν εικόνες (όχι βίντεο, όχι Shorts, όχι προτεινόμενα βίντεο).</string>
@@ -34,6 +35,7 @@
 
     <string name="section_history">Ιστορικό ενημερώσεων</string>
     <string name="history_empty">Δεν υπάρχει ακόμα ιστορικό ενημερώσεων σε αυτή τη συσκευή.</string>
+    <string name="history_more">+ %1$d παλαιότερες</string>
 
     <string name="section_debug">Debug log (προσωρινό)</string>
     <string name="debug_summary">Καταγράφει τι συμβαίνει στο βίντεο γύρω από ένα seek σε fullscreen. Μετά την αναπαραγωγή του προβλήματος, πάτα το κουμπί και κάνε paste το περιεχόμενο στη συνομιλία.</string>

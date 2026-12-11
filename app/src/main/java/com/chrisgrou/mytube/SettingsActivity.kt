@@ -9,6 +9,7 @@ import android.os.Bundle
 import android.provider.Settings
 import android.view.View
 import android.widget.Button
+import android.widget.ImageButton
 import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.TextView
@@ -38,6 +39,7 @@ class SettingsActivity : AppCompatActivity() {
     private lateinit var progressUpdate: ProgressBar
     private lateinit var containerHistory: LinearLayout
     private lateinit var buttonCopyDebugLog: Button
+    private lateinit var buttonBack: ImageButton
 
     private var pendingUpdate: UpdateInfo? = null
 
@@ -56,6 +58,8 @@ class SettingsActivity : AppCompatActivity() {
         progressUpdate = findViewById(R.id.progressUpdate)
         containerHistory = findViewById(R.id.containerHistory)
         buttonCopyDebugLog = findViewById(R.id.buttonCopyDebugLog)
+        buttonBack = findViewById(R.id.buttonBack)
+        buttonBack.setOnClickListener { finish() }
 
         switchFilter.isChecked = prefs.hideImagePosts
         switchFilter.setOnCheckedChangeListener { _, isChecked ->
@@ -185,9 +189,16 @@ class SettingsActivity : AppCompatActivity() {
             return
         }
         val formatter: DateFormat = SimpleDateFormat("dd/MM/yyyy HH:mm", Locale.getDefault())
-        entries.forEach { entry ->
+        // Newest-first list grows by one on every update, forever — only the
+        // most recent few are actually useful to see.
+        entries.take(HISTORY_ENTRIES_SHOWN).forEach { entry ->
             val line = "${entry.versionName} (build ${entry.versionCode}) — ${formatter.format(Date(entry.timestampMillis))}"
             containerHistory.addView(makeInfoText(line))
+        }
+        if (entries.size > HISTORY_ENTRIES_SHOWN) {
+            containerHistory.addView(
+                makeInfoText(getString(R.string.history_more, entries.size - HISTORY_ENTRIES_SHOWN))
+            )
         }
     }
 
@@ -198,5 +209,9 @@ class SettingsActivity : AppCompatActivity() {
             textSize = 13f
             setPadding(0, 4, 0, 4)
         }
+    }
+
+    companion object {
+        private const val HISTORY_ENTRIES_SHOWN = 6
     }
 }
