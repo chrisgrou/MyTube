@@ -289,3 +289,8 @@
   non-fullscreen) μέγεθός του με κενό χώρο δίπλα. Προστέθηκε forced CSS sizing στα player
   containers (`#player-container-id`, `#player`, `#movie_player`) + το ίδιο το `<video>`
   (με `object-fit: contain` ώστε να μη διαστρεβλώνεται η εικόνα).
+
+## v1.8.4
+- **Revert του v1.8.3**: το forced CSS sizing του player έκανε την οθόνη εντελώς μαύρη στο
+  rotation. Αναιρέθηκε· παραμένει μόνο το κρύψιμο του header του YouTube (v1.8.2), που
+  δούλευε σωστά.
