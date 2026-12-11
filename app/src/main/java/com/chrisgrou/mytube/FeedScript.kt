@@ -472,6 +472,33 @@ object FeedScript {
     } catch (e) {}
   };
 
+  // Called by native (MainActivity.onConfigurationChanged) when entering or
+  // leaving the native "auto-landscape" mode (hides the system bars on
+  // rotation — see that function's doc comment for why it doesn't try to use
+  // the real Fullscreen API). That alone leaves YouTube's own page header
+  // (logo/search/menu) visible, since nothing about the page itself changes.
+  // Confirmed real selectors from a captured watch-page .mht:
+  // ytm-mobile-topbar-renderer#header-bar plus its background layer.
+  (function() {
+    var STYLE_ID = 'mytube-auto-landscape-style';
+    function ensureStyle() {
+      if (document.getElementById(STYLE_ID)) return;
+      var style = document.createElement('style');
+      style.id = STYLE_ID;
+      style.textContent =
+        'html.mytube-auto-landscape #header-bar,' +
+        'html.mytube-auto-landscape .mobile-topbar-header-background' +
+        '{ display: none !important; }';
+      (document.head || document.documentElement).appendChild(style);
+    }
+    window.__mytubeSetAutoLandscapeActive = function(active) {
+      try {
+        ensureStyle();
+        document.documentElement.classList.toggle('mytube-auto-landscape', !!active);
+      } catch (e) {}
+    };
+  })();
+
   var observer = new MutationObserver(function() { tick(); });
   function startObserving() {
     if (document.body) {

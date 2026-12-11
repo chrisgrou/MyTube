@@ -637,10 +637,27 @@ class MainActivity : AppCompatActivity() {
                 systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
                 hide(WindowInsetsCompat.Type.systemBars())
             }
+            setAutoLandscapeStyling(true)
         } else if (autoLandscapeActive) {
             autoLandscapeActive = false
             WindowInsetsControllerCompat(window, window.decorView).show(WindowInsetsCompat.Type.systemBars())
+            setAutoLandscapeStyling(false)
         }
+    }
+
+    /**
+     * Hides YouTube's own page header (logo/search/menu) while auto-landscape
+     * is active — the system-bars hide above doesn't touch the page itself,
+     * so without this the header stays put and the video doesn't actually
+     * get the extra vertical space. Selector confirmed from a captured
+     * watch-page .mht: ytm-mobile-topbar-renderer#header-bar plus its
+     * background layer.
+     */
+    private fun setAutoLandscapeStyling(active: Boolean) {
+        webView.evaluateJavascript(
+            "window.__mytubeSetAutoLandscapeActive && window.__mytubeSetAutoLandscapeActive($active);",
+            null
+        )
     }
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {

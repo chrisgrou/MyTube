@@ -732,3 +732,22 @@ native synthetic MotionEvent με σωστό source flag) — η λειτουρ�
   χρήστη) δεν επιβεβαιώθηκε με σιγουριά — πιθανότατα βελτιώνεται απλά με την προσθήκη
   ουσιαστικού header περιεχομένου εκεί, αλλά δεν αποκλείεται να χρειαστεί περαιτέρω
   διόρθωση αν ο χρήστης το ξαναδεί μετά το update.
+
+### 27. Auto-landscape v2.1: κρύβει και το page header (v1.8.2)
+Ο χρήστης έστειλε screenshot από build #42 (auto-landscape v2): τα system bars ήταν
+κρυμμένα (πρόοδος), αλλά το header του YouTube (λογότυπο/search/menu) παρέμενε ορατό και
+το βίντεο δεν γέμιζε όλο το πλάτος — αναμενόμενο, αφού η v2 προσέγγιση δεν αγγίζει καθόλου
+τη σελίδα. Ζητήθηκε .mht για να βρεθεί το σωστό selector (ίδια αποδεδειγμένη μεθοδολογία
+με το feed filter/fullscreen button παλιότερα).
+
+- **Επιβεβαιωμένο selector** από captured watch-page .mht:
+  `ytm-mobile-topbar-renderer#header-bar` (το ίδιο το header element) +
+  `div.mobile-topbar-header-background` (sibling, το background layer του).
+- **Fix**: νέα JS function `window.__mytubeSetAutoLandscapeActive(active)` — injects ένα
+  `<style>` tag μία φορά (`html.mytube-auto-landscape #header-bar,
+  html.mytube-auto-landscape .mobile-topbar-header-background { display: none !important; }`)
+  και toggle-άρει μια class στο `<html>`. Το native (`MainActivity.setAutoLandscapeStyling`)
+  το καλεί κάθε φορά που μπαίνει/βγαίνει από το auto-landscape mode (ενότητα 25), παράλληλα
+  με το hide/show των system bars.
+- Καθαρά CSS visibility toggle, καμία σχέση με gesture/Fullscreen API — μηδενικό ρίσκο του
+  είδους προβλημάτων που είχαμε με το παλιό (εγκαταλελειμμένο) synthetic-tap approach.
