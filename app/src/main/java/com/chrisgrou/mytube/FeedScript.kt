@@ -479,6 +479,16 @@ object FeedScript {
   // (logo/search/menu) visible, since nothing about the page itself changes.
   // Confirmed real selectors from a captured watch-page .mht:
   // ytm-mobile-topbar-renderer#header-bar plus its background layer.
+  //
+  // Hiding the header wasn't enough on its own either — even with it gone,
+  // the player stayed boxed into its normal (narrower, non-fullscreen) size
+  // with empty space on the side, confirmed by a screenshot. Outside of real
+  // Fullscreen API engagement, the player's own JS sizes itself for a
+  // "not fullscreen" layout regardless of the actual viewport, so this also
+  // force-fills the player containers and the <video> itself via CSS
+  // (confirmed ids/classes from the same .mht: #player-container-id,
+  // #player, #movie_player). object-fit: contain on the video keeps the
+  // aspect ratio rather than stretching/distorting it.
   (function() {
     var STYLE_ID = 'mytube-auto-landscape-style';
     function ensureStyle() {
@@ -488,7 +498,15 @@ object FeedScript {
       style.textContent =
         'html.mytube-auto-landscape #header-bar,' +
         'html.mytube-auto-landscape .mobile-topbar-header-background' +
-        '{ display: none !important; }';
+        '{ display: none !important; }' +
+        'html.mytube-auto-landscape #player-container-id,' +
+        'html.mytube-auto-landscape #player,' +
+        'html.mytube-auto-landscape #movie_player' +
+        '{ position: fixed !important; top: 0 !important; left: 0 !important;' +
+        '  width: 100vw !important; height: 100vh !important;' +
+        '  max-width: 100vw !important; max-height: 100vh !important; z-index: 2147483647 !important; }' +
+        'html.mytube-auto-landscape #movie_player video' +
+        '{ width: 100% !important; height: 100% !important; object-fit: contain !important; }';
       (document.head || document.documentElement).appendChild(style);
     }
     window.__mytubeSetAutoLandscapeActive = function(active) {

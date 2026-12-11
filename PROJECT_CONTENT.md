@@ -751,3 +751,22 @@ native synthetic MotionEvent με σωστό source flag) — η λειτουρ�
   με το hide/show των system bars.
 - Καθαρά CSS visibility toggle, καμία σχέση με gesture/Fullscreen API — μηδενικό ρίσκο του
   είδους προβλημάτων που είχαμε με το παλιό (εγκαταλελειμμένο) synthetic-tap approach.
+
+### 28. Auto-landscape v2.2: forced CSS sizing στον player (v1.8.3)
+Μετά το κρύψιμο του header (ενότητα 27), ο χρήστης έστειλε δύο νέα screenshots: το header
+όντως εξαφανίστηκε, αλλά το βίντεο εξακολουθούσε να μην γεμίζει όλο το πλάτος — μεγάλο
+μαύρο κενό δεξιά, ίδιο μοτίβο με το πρώτο screenshot αυτού του νήματος (πριν από οποιαδήποτε
+δική μας αλλαγή). Αυτό δείχνει ότι το πρόβλημα δεν είναι το header per se — ο player του
+YouTube υπολογίζει το δικό του μέγεθος βάσει του "δεν είμαι σε πραγματικό fullscreen"
+ανεξάρτητα από το πραγματικό μέγεθος του viewport.
+
+- **Νέα ids/classes επιβεβαιωμένα από το ίδιο .mht**: `#player-container-id`
+  (`.player-container`), `#player` (`.player-api.player-size`), `#movie_player`
+  (`.html5-video-player...ytp-mweb-player...`).
+- **Fix**: το ίδιο injected `<style>` (ενότητα 27) πλέον επίσης αναγκάζει αυτά τα three
+  containers σε `position: fixed; top:0; left:0; width:100vw; height:100vh` με μέγιστο
+  z-index, και το ίδιο το `<video>` μέσα στο `#movie_player` σε `width:100%; height:100%;
+  object-fit: contain` (διατηρεί aspect ratio, δεν διαστρεβλώνει).
+- ⚠️ Best-effort/πειραματικό: αν το JS του YouTube player ξαναθέτει ενεργά τα δικά του
+  inline styles σε loop/ResizeObserver, θα μπορούσε να υπάρξει flicker ή το CSS μας να μην
+  νικήσει πάντα — χρειάζεται νέα επιβεβαίωση από τον χρήστη.

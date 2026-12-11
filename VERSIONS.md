@@ -282,3 +282,10 @@
   τα system bars — ο χρήστης έστειλε .mht και βρέθηκε το ακριβές selector
   (`ytm-mobile-topbar-renderer#header-bar`). Το βίντεο παίρνει πλέον όλο τον διαθέσιμο χώρο
   σε landscape.
+
+## v1.8.3
+- **Auto-landscape: το βίντεο αναγκάζεται να γεμίσει όλη την οθόνη** — screenshot του χρήστη
+  έδειξε ότι ακόμα και με κρυμμένο το header, ο player παρέμενε στο κανονικό (στενότερο,
+  non-fullscreen) μέγεθός του με κενό χώρο δίπλα. Προστέθηκε forced CSS sizing στα player
+  containers (`#player-container-id`, `#player`, `#movie_player`) + το ίδιο το `<video>`
+  (με `object-fit: contain` ώστε να μη διαστρεβλώνεται η εικόνα).
