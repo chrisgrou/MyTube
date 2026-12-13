@@ -786,3 +786,8 @@ YouTube υπολογίζει το δικό του μέγεθος βάσει το
 900ms μετά από κάθε `onConfigurationChanged`. Δεν επιβεβαιώθηκε σε συσκευή.
 Επίσης: το "σκούρο βίντεο στα Shorts μετά από seek" θεωρείται δικό του gradient του YouTube
 (η φωτεινότητα της συσκευής δεν αλλάζει)· δεν έγινε αλλαγή.
+
+### 31. Shorts και pull-to-refresh (v1.8.6)
+Το `SwipeRefreshLayout` έπαιρνε το swipe down στα Shorts (προηγούμενο short). Το injected
+script στέλνει πλέον `setPullToRefreshAllowed(false)` όταν `location.pathname` ξεκινά με
+`/shorts` (`onShortsPage()`), στο touchstart και στο touchend.

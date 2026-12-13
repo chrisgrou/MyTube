@@ -320,6 +320,12 @@ object FeedScript {
     try { window.MyTubeNative.setPullToRefreshAllowed(allowed); } catch (e) {}
   }
 
+  // On Shorts a downward swipe means "previous short", so pull-to-refresh must
+  // stay off there or it steals the gesture.
+  function onShortsPage() {
+    return location.pathname.indexOf('/shorts') === 0;
+  }
+
   document.addEventListener('touchstart', function(e) {
     var path = typeof e.composedPath === 'function' ? e.composedPath() : [e.target];
     var nestedScrollable = false;
@@ -329,11 +335,11 @@ object FeedScript {
         break;
       }
     }
-    setPullToRefreshAllowed(!nestedScrollable);
+    setPullToRefreshAllowed(!nestedScrollable && !onShortsPage());
   }, { capture: true, passive: true });
 
   document.addEventListener('touchend', function() {
-    setPullToRefreshAllowed(true);
+    setPullToRefreshAllowed(!onShortsPage());
   }, { capture: true, passive: true });
 
   // A WebView doesn't keep the screen awake during playback the way a browser
