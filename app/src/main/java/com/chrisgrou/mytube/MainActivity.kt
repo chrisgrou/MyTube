@@ -629,6 +629,7 @@ class MainActivity : AppCompatActivity() {
      */
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
+        nudgePageRelayout()
         if (customView != null) return
         if (newConfig.orientation == Configuration.ORIENTATION_LANDSCAPE) {
             if (!videoCurrentlyPlaying || lastVideoIsPortrait == true) return
@@ -643,6 +644,18 @@ class MainActivity : AppCompatActivity() {
             WindowInsetsControllerCompat(window, window.decorView).show(WindowInsetsCompat.Type.systemBars())
             setAutoLandscapeStyling(false)
         }
+    }
+
+    /**
+     * After a rotation the Shorts player can keep its old size (video pinned to
+     * the top with a black gap below, reported by the user). Dispatching a
+     * window 'resize' makes YouTube re-measure; done twice because the WebView
+     * itself finishes resizing a moment after this callback.
+     */
+    private fun nudgePageRelayout() {
+        val js = "window.dispatchEvent(new Event('resize'));"
+        handler.postDelayed({ webView.evaluateJavascript(js, null) }, 300)
+        handler.postDelayed({ webView.evaluateJavascript(js, null) }, 900)
     }
 
     /**
