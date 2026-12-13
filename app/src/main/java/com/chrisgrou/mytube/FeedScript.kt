@@ -390,7 +390,9 @@ object FeedScript {
   document.addEventListener('seeked', function(e) {
     mtSeekInProgress = false;
     var video = e.target;
-    if (!video || !mtShouldBePlaying) return;
+    // Not on Shorts: there the player's own scrubbing overlay can stay stuck
+    // (screen stays dimmed) if we force play() in the middle of it.
+    if (!video || !mtShouldBePlaying || onShortsPage()) return;
     setTimeout(function() {
       if (video.paused && !video.ended) {
         try { video.play(); } catch (err) {}

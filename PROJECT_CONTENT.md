@@ -791,3 +791,9 @@ YouTube υπολογίζει το δικό του μέγεθος βάσει το
 Το `SwipeRefreshLayout` έπαιρνε το swipe down στα Shorts (προηγούμενο short). Το injected
 script στέλνει πλέον `setPullToRefreshAllowed(false)` όταν `location.pathname` ξεκινά με
 `/shorts` (`onShortsPage()`), στο touchstart και στο touchend.
+
+### 32. Σκούρη οθόνη στα Shorts μετά από seek (v1.8.7)
+Screenshot: Short σκουρωμένο, με ορατή τη μπάρα προόδου (scrubbing overlay του YouTube). Υπόθεση:
+το seek-nudge (ενότητα 10) καλεί `play()` στη μέση του scrubbing και το overlay μένει.
+Δοκιμή: το nudge παραλείπεται όταν `onShortsPage()`. Δεν επιβεβαιώθηκε· αν επιμένει, χρειάζεται
+.mht Short στην κατάσταση που είναι σκουρωμένο.
