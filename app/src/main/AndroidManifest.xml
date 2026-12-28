@@ -61,7 +61,15 @@
             android:name=".SettingsActivity"
             android:exported="false"
             android:label="@string/settings_title"
-            android:parentActivityName=".MainActivity" />
+            android:parentActivityName=".MainActivity"
+            android:theme="@style/Theme.MyTube.Native" />
+
+        <activity
+            android:name=".cast.TvPairingActivity"
+            android:exported="false"
+            android:label="@string/tv_pair_title"
+            android:theme="@style/Theme.MyTube.Native"
+            android:windowSoftInputMode="stateVisible|adjustResize" />
 
         <!-- Keeps the process (and so the WebView's audio) alive while a video is
              playing and the app is backgrounded/the screen is locked. Started and

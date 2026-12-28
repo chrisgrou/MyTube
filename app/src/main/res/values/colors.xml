@@ -2,5 +2,13 @@
 <resources>
     <color name="black">#FF0F0F0F</color>
     <color name="white">#FFFFFFFF</color>
-    <color name="youtube_red">#FF0000</color>
+    <color name="youtube_red">#FF0033</color>
+    <!-- Cards and sheets, and the controls on top of them. -->
+    <color name="surface">#FF1D1D20</color>
+    <color name="surface_high">#FF2C2C31</color>
+    <color name="text_secondary">#FFA9A9AE</color>
+    <color name="code_blank">#FF6E6E75</color>
+    <color name="text_error">#FFFF8A8A</color>
+    <color name="ripple">#33FFFFFF</color>
+    <color name="ripple_dark">#33000000</color>
 </resources>

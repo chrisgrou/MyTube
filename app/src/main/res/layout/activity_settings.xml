@@ -3,39 +3,16 @@
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:orientation="vertical"
-    android:background="@color/black">
+    android:orientation="vertical">
 
-    <!-- Header: the activity is windowNoTitle/NoActionBar (shared with the
-         fullscreen WebView theme), which otherwise leaves Settings with no
-         visible title and no way back except the system back gesture. -->
-    <LinearLayout
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:orientation="horizontal"
-        android:gravity="center_vertical"
-        android:paddingStart="4dp"
-        android:paddingEnd="20dp"
-        android:paddingTop="12dp"
-        android:paddingBottom="12dp">
-
-        <ImageButton
-            android:id="@+id/buttonBack"
-            android:layout_width="48dp"
-            android:layout_height="48dp"
-            android:background="?attr/selectableItemBackgroundBorderless"
-            android:contentDescription="@string/back"
-            android:src="@drawable/ic_arrow_back" />
-
-        <TextView
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginStart="8dp"
-            android:text="@string/settings_title"
-            android:textColor="@color/white"
-            android:textSize="20sp"
-            android:textStyle="bold" />
-    </LinearLayout>
+    <ImageButton
+        android:id="@+id/buttonBack"
+        android:layout_width="56dp"
+        android:layout_height="56dp"
+        android:layout_marginStart="4dp"
+        android:background="?attr/selectableItemBackgroundBorderless"
+        android:contentDescription="@string/back"
+        android:src="@drawable/ic_arrow_back" />
 
     <androidx.core.widget.NestedScrollView
         android:layout_width="match_parent"
@@ -46,227 +23,175 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:orientation="vertical"
-            android:paddingStart="20dp"
-            android:paddingEnd="20dp"
-            android:paddingBottom="20dp">
-
-            <!-- Φιλτράρισμα feed -->
-            <com.google.android.material.switchmaterial.SwitchMaterial
-                android:id="@+id/switchFilterImagePosts"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:text="@string/pref_filter_title"
-                android:textColor="@color/white"
-                android:textSize="16sp" />
+            android:paddingStart="14dp"
+            android:paddingEnd="14dp"
+            android:paddingBottom="32dp">
 
             <TextView
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
+                android:layout_marginStart="10dp"
                 android:layout_marginTop="4dp"
                 android:layout_marginBottom="20dp"
-                android:text="@string/pref_filter_summary"
-                android:textColor="#AAAAAA"
-                android:textSize="13sp" />
+                android:accessibilityHeading="true"
+                android:text="@string/settings_title"
+                android:textAppearance="@style/TextAppearance.MyTube.ScreenTitle" />
 
-            <!-- Αποκλεισμός διαφημίσεων -->
-            <com.google.android.material.switchmaterial.SwitchMaterial
-                android:id="@+id/switchBlockAds"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:text="@string/pref_adblock_title"
-                android:textColor="@color/white"
-                android:textSize="16sp" />
-
-            <TextView
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="4dp"
-                android:layout_marginBottom="24dp"
-                android:text="@string/pref_adblock_summary"
-                android:textColor="#AAAAAA"
-                android:textSize="13sp" />
-
-            <!-- Ποιότητα βίντεο -->
-            <TextView
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginBottom="4dp"
-                android:text="@string/pref_quality_title"
-                android:textColor="@color/white"
-                android:textSize="16sp" />
-
-            <TextView
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginBottom="10dp"
-                android:text="@string/pref_quality_summary"
-                android:textColor="#AAAAAA"
-                android:textSize="13sp" />
-
-            <Button
-                android:id="@+id/buttonVideoQuality"
-                style="@style/Widget.MyTube.Button"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginBottom="24dp" />
-
-            <!-- Αναπαραγωγή σε TV -->
-            <TextView
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginBottom="4dp"
-                android:text="@string/pref_tv_title"
-                android:textColor="@color/white"
-                android:textSize="16sp" />
-
-            <TextView
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginBottom="10dp"
-                android:text="@string/pref_tv_summary"
-                android:textColor="#AAAAAA"
-                android:textSize="13sp" />
-
-            <Button
-                android:id="@+id/buttonTv"
-                style="@style/Widget.MyTube.Button"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginBottom="24dp" />
-
-            <View
-                android:layout_width="match_parent"
-                android:layout_height="1dp"
-                android:layout_marginBottom="20dp"
-                android:background="#33FFFFFF" />
-
-            <!-- Ενημερώσεις -->
-            <TextView
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginBottom="8dp"
-                android:text="@string/section_updates"
-                android:textColor="@color/white"
-                android:textSize="18sp"
-                android:textStyle="bold" />
-
-            <TextView
-                android:id="@+id/textCurrentVersion"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginBottom="12dp"
-                android:textColor="#CCCCCC"
-                android:textSize="14sp" />
-
-            <Button
-                android:id="@+id/buttonCheckUpdates"
-                style="@style/Widget.MyTube.Button"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="@string/check_updates" />
-
-            <TextView
-                android:id="@+id/textUpdateStatus"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="10dp"
-                android:textColor="@color/white"
-                android:textSize="14sp" />
-
-            <Button
-                android:id="@+id/buttonDownloadInstall"
-                style="@style/Widget.MyTube.Button"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
-                android:text="@string/download_install"
-                android:visibility="gone" />
-
-            <ProgressBar
-                android:id="@+id/progressUpdate"
-                style="?android:attr/progressBarStyleHorizontal"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
-                android:max="100"
-                android:visibility="gone" />
-
-            <View
-                android:layout_width="match_parent"
-                android:layout_height="1dp"
-                android:layout_marginTop="24dp"
-                android:layout_marginBottom="20dp"
-                android:background="#33FFFFFF" />
-
-            <!-- Ιστορικό ενημερώσεων (τοπικό) — μόνο οι πιο πρόσφατες
-                 εγγραφές· βλ. SettingsActivity.renderHistory. -->
-            <TextView
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginBottom="8dp"
-                android:text="@string/section_history"
-                android:textColor="@color/white"
-                android:textSize="18sp"
-                android:textStyle="bold" />
-
+            <!-- What it says and does follows the state of the update: see SettingsActivity. -->
             <LinearLayout
-                android:id="@+id/containerHistory"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginBottom="40dp"
-                android:orientation="vertical" />
+                style="@style/Widget.MyTube.Card"
+                android:padding="16dp"
+                android:showDividers="none">
 
-            <View
-                android:layout_width="match_parent"
-                android:layout_height="1dp"
-                android:layout_marginBottom="20dp"
-                android:background="#33FFFFFF" />
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
 
-            <!-- Προσωρινό: debug log για το πρόβλημα seek+παύση σε fullscreen -->
+                    <ImageView
+                        android:layout_width="44dp"
+                        android:layout_height="44dp"
+                        android:background="@drawable/bg_update_icon"
+                        android:importantForAccessibility="no"
+                        android:scaleType="center"
+                        android:src="@drawable/ic_system_update" />
+
+                    <LinearLayout
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="14dp"
+                        android:layout_weight="1"
+                        android:accessibilityLiveRegion="polite"
+                        android:orientation="vertical">
+
+                        <TextView
+                            android:id="@+id/textUpdateTitle"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:textColor="@color/white"
+                            android:textSize="17sp"
+                            android:textStyle="bold" />
+
+                        <TextView
+                            android:id="@+id/textUpdateDetail"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="2dp"
+                            android:textColor="@color/text_secondary"
+                            android:textSize="14sp" />
+                    </LinearLayout>
+                </LinearLayout>
+
+                <TextView
+                    android:id="@+id/textUpdateNotes"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="12dp"
+                    android:ellipsize="end"
+                    android:maxLines="6"
+                    android:textColor="@color/text_secondary"
+                    android:textSize="13sp"
+                    android:visibility="gone" />
+
+                <ProgressBar
+                    android:id="@+id/progressUpdate"
+                    style="?android:attr/progressBarStyleHorizontal"
+                    android:layout_width="match_parent"
+                    android:layout_height="6dp"
+                    android:layout_marginTop="16dp"
+                    android:max="100"
+                    android:progressDrawable="@drawable/progress_bar"
+                    android:visibility="gone" />
+
+                <Button
+                    android:id="@+id/buttonUpdate"
+                    style="@style/Widget.MyTube.Button"
+                    android:layout_marginTop="16dp" />
+            </LinearLayout>
+
             <TextView
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginBottom="4dp"
-                android:text="@string/section_debug"
-                android:textColor="@color/white"
-                android:textSize="18sp"
-                android:textStyle="bold" />
+                style="@style/Widget.MyTube.Section"
+                android:accessibilityHeading="true"
+                android:text="@string/section_playback" />
 
-            <com.google.android.material.switchmaterial.SwitchMaterial
-                android:id="@+id/switchStartExperiment"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:text="@string/pref_start_experiment_title"
-                android:textColor="@color/white"
-                android:textSize="16sp" />
+            <LinearLayout style="@style/Widget.MyTube.Card">
 
-            <TextView
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="4dp"
-                android:layout_marginBottom="16dp"
-                android:text="@string/pref_start_experiment_summary"
-                android:textColor="#AAAAAA"
-                android:textSize="13sp" />
+                <com.chrisgrou.mytube.ui.SettingRow
+                    android:id="@+id/rowQuality"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    app:rowIcon="@drawable/ic_quality"
+                    app:rowTitle="@string/pref_quality_title"
+                    app:rowEndIcon="@drawable/ic_chevron_right" />
+
+                <com.chrisgrou.mytube.ui.SettingRow
+                    android:id="@+id/rowTv"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    app:rowIcon="@drawable/ic_tv"
+                    app:rowTitle="@string/pref_tv_title"
+                    app:rowEndIcon="@drawable/ic_chevron_right" />
+            </LinearLayout>
 
             <TextView
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginBottom="10dp"
-                android:text="@string/debug_summary"
-                android:textColor="#AAAAAA"
-                android:textSize="13sp" />
+                style="@style/Widget.MyTube.Section"
+                android:accessibilityHeading="true"
+                android:text="@string/section_content" />
 
-            <Button
-                android:id="@+id/buttonCopyDebugLog"
-                style="@style/Widget.MyTube.Button"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginBottom="40dp"
-                android:text="@string/copy_debug_log" />
+            <LinearLayout style="@style/Widget.MyTube.Card">
 
+                <com.chrisgrou.mytube.ui.SettingRow
+                    android:id="@+id/rowBlockAds"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    app:rowIcon="@drawable/ic_shield"
+                    app:rowTitle="@string/pref_adblock_title"
+                    app:rowSummary="@string/pref_adblock_summary"
+                    app:rowHasSwitch="true" />
+
+                <com.chrisgrou.mytube.ui.SettingRow
+                    android:id="@+id/rowHidePosts"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    app:rowIcon="@drawable/ic_hide_image"
+                    app:rowTitle="@string/pref_filter_title"
+                    app:rowSummary="@string/pref_filter_summary"
+                    app:rowHasSwitch="true" />
+            </LinearLayout>
+
+            <TextView
+                style="@style/Widget.MyTube.Section"
+                android:accessibilityHeading="true"
+                android:text="@string/section_app" />
+
+            <LinearLayout style="@style/Widget.MyTube.Card">
+
+                <com.chrisgrou.mytube.ui.SettingRow
+                    android:id="@+id/rowHistory"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    app:rowIcon="@drawable/ic_history"
+                    app:rowTitle="@string/section_history"
+                    app:rowEndIcon="@drawable/ic_chevron_right" />
+
+                <com.chrisgrou.mytube.ui.SettingRow
+                    android:id="@+id/rowStartExperiment"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    app:rowIcon="@drawable/ic_bolt"
+                    app:rowTitle="@string/pref_start_experiment_title"
+                    app:rowSummary="@string/pref_start_experiment_summary"
+                    app:rowHasSwitch="true" />
+
+                <com.chrisgrou.mytube.ui.SettingRow
+                    android:id="@+id/rowDebugLog"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    app:rowIcon="@drawable/ic_bug"
+                    app:rowTitle="@string/copy_debug_log"
+                    app:rowEndIcon="@drawable/ic_copy" />
+            </LinearLayout>
         </LinearLayout>
-
     </androidx.core.widget.NestedScrollView>
-
 </LinearLayout>

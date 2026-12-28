@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <declare-styleable name="SettingRow">
+        <attr name="rowIcon" format="reference" />
+        <attr name="rowTitle" format="string" />
+        <attr name="rowSummary" format="string" />
+        <!-- What's at the end: an icon, or a switch. -->
+        <attr name="rowEndIcon" format="reference" />
+        <attr name="rowHasSwitch" format="boolean" />
+    </declare-styleable>
+</resources>

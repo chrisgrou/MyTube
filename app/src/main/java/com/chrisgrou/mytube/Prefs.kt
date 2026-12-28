@@ -105,7 +105,8 @@ class Prefs(context: Context) {
         private const val KEY_START_EXPERIMENT = "start_experiment"
         private const val KEY_VIDEO_QUALITY = "video_quality"
         private const val KEY_VIDEO_VOLUME = "video_volume"
-        private const val KEY_VIDEO_MUTED = "video_muted"
+        // "_2" drops what v1.13.1 stored: the start experiment muted videos by itself.
+        private const val KEY_VIDEO_MUTED = "video_muted_2"
         private const val KEY_TV_SCREEN_ID = "tv_screen_id"
         private const val KEY_TV_NAME = "tv_name"
         private const val KEY_CAST_DEVICE_ID = "cast_device_id"

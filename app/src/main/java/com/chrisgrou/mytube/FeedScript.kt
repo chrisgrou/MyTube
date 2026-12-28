@@ -140,6 +140,10 @@ object FeedScript {
         at: Date.now(),
         ads: (obj.adPlacements || []).length + (obj.adSlots || []).length
       };
+      if (!onShortsPage()) {
+        logPlayerConfig(obj);
+        undoPreviewMode(obj);
+      }
     }
     if (adBlockEnabled) {
       for (var k = 0; k < AD_KEYS.length; k++) {
@@ -186,18 +190,18 @@ object FeedScript {
   // Measured on the user's phone: with ads in the response, the media only starts
   // arriving after 4-10s, about as long as the ad would have lasted; without any,
   // in under 0.7s. So the ads must not be planned in the first place, which is
-  // what uBlock Origin gets on www.youtube.com by changing the player request in
-  // one of these three ways. Whether they work on m.youtube.com is what this
-  // finds out: it takes turns, and the [start] line says which one was used.
+  // what uBlock Origin gets on www.youtube.com by changing the player request.
+  // Of its three ways, this is the only one that got no ads for every video here
+  // (clientScreen CHANNEL and params oAEBogYBLg got them anyway). The price is that
+  // YouTube seems to take it for a preview: the sound was off and the controls
+  // didn't appear. So whatever in the answer asks for that is removed.
   // ---------------------------------------------------------------------------
-  var REQUEST_VARIANTS = ['channel', 'oaeb', 'eafg'];
-  var REQUEST_PARAMS = { oaeb: 'oAEBogYBLg', eafg: 'eAFgAQ' };
+  var NO_ADS_PARAMS = 'eAFgAQ';
   var STUCK_AFTER_MS = 15000;
 
-  // videoId -> the variant its last player request was sent with.
+  // videoId -> how its last player request was sent, for the log.
   var requestVariants = {};
   var failedVideos = {};
-  var nextVariant = Math.floor(Math.random() * REQUEST_VARIANTS.length);
 
   function copyWith(obj, key, value) {
     var copy = Object.assign({}, obj);
@@ -217,13 +221,31 @@ object FeedScript {
       requestVariants[request.videoId] = 'gave-up';
       return body;
     }
-    var variant = REQUEST_VARIANTS[nextVariant++ % REQUEST_VARIANTS.length];
-    requestVariants[request.videoId] = variant + (request === body ? '' : '/watch') + (request.params ? '/had-params' : '');
-    if (variant === 'channel') {
-      return copyWith(body, 'context', copyWith(body.context, 'client', copyWith(client, 'clientScreen', 'CHANNEL')));
-    }
-    var changed = copyWith(request, 'params', REQUEST_PARAMS[variant]);
+    requestVariants[request.videoId] = 'eafg' + (request.params ? '/had-params' : '');
+    var changed = copyWith(request, 'params', NO_ADS_PARAMS);
     return request === body ? changed : copyWith(body, 'playerRequest', changed);
+  }
+
+  function undoPreviewMode(response) {
+    var config = response.playerConfig;
+    if (!config || !isRequestChanged(response.videoDetails.videoId)) return;
+    delete config.inlinePlaybackConfig;
+    if (config.audioConfig) delete config.audioConfig.muteOnStart;
+  }
+
+  function isRequestChanged(videoId) {
+    return !!requestVariants[videoId] && requestVariants[videoId] !== 'gave-up';
+  }
+
+  // What YouTube asks of the player, to compare with and without the change.
+  function logPlayerConfig(response) {
+    try {
+      var config = Object.assign({}, response.playerConfig);
+      delete config.mediaCommonConfig;
+      window.MyTubeNative.logDebug('MyTube[config] try=' + (requestVariants[response.videoDetails.videoId] || 'none') +
+        ' keys=' + Object.keys(response).join() +
+        ' playerConfig=' + origStringify(config).slice(0, 1200));
+    } catch (e) {}
   }
 
   var origStringify = JSON.stringify;
@@ -245,7 +267,7 @@ object FeedScript {
 
   // Loads the video again with an ordinary request.
   function giveUpVariant(videoId, reason) {
-    if (!requestVariants[videoId] || failedVideos[videoId] || videoId !== watchedVideoId()) return;
+    if (!isRequestChanged(videoId) || failedVideos[videoId] || videoId !== watchedVideoId()) return;
     failedVideos[videoId] = true;
     try {
       window.MyTubeNative.logDebug('MyTube[try] ' + requestVariants[videoId] + ' failed: ' + reason);
@@ -386,8 +408,22 @@ object FeedScript {
     } catch (e) {}
   }
 
+  // Not when it's the page that changed it: a video that starts muted by itself
+  // would otherwise leave all the next ones muted too.
+  var USER_CHANGE_WITHIN_MS = 1000;
+  var lastLoadAt = 0;
+  var lastTouchAt = 0;
+  window.addEventListener('pointerdown', function(e) {
+    if (e.isTrusted) lastTouchAt = Date.now();
+  }, true);
+  document.addEventListener('loadstart', function(e) {
+    lastLoadAt = Date.now();
+    e.target.removeAttribute('data-mytube-volume-applied');
+  }, true);
+
   function savePreferredVolume(videoEl) {
     if (!isBeingWatched(videoEl)) return;
+    if (lastTouchAt < lastLoadAt || Date.now() - lastTouchAt > USER_CHANGE_WITHIN_MS) return;
     try { window.MyTubeNative.setPreferredVolume(videoEl.volume, videoEl.muted); } catch (e) {}
   }
 
@@ -644,7 +680,9 @@ object FeedScript {
         ' ads=' + (response ? response.ads : '?') +
         ' adblock=' + adBlockEnabled +
         ' shorts=' + onShortsPage() +
-        ' try=' + ((data && requestVariants[data.video_id]) || 'none'));
+        ' try=' + ((data && requestVariants[data.video_id]) || 'none') +
+        ' muted=' + start.video.muted +
+        ' player=' + (player ? player.className : ''));
     } catch (err) {}
   }, true);
 

@@ -16,16 +16,97 @@
         <item name="android:windowLayoutInDisplayCutoutMode" tools:targetApi="28">shortEdges</item>
     </style>
 
-    <!-- Outlined, not filled: Theme.MyTube's colorPrimary is near-black, so a
-         default filled MaterialButton's background disappears entirely
-         against the screen's own black background (text with no visible
-         button chrome at all). An outline + accent-colored text stays
-         visible regardless. textAllCaps off to match the sentence-case text
-         used everywhere else in Settings. -->
-    <style name="Widget.MyTube.Button" parent="Widget.MaterialComponents.Button.OutlinedButton">
-        <item name="android:textColor">@color/youtube_red</item>
+    <!-- Always dark, for the app's own screens. Not the parent of the theme above:
+         the WebView tells the page whether to be light or dark from its activity's
+         theme, so that one has to go on following the system. -->
+    <style name="Theme.MyTube.Native" parent="Theme.MaterialComponents.NoActionBar">
+        <item name="colorPrimary">@color/white</item>
+        <item name="colorOnPrimary">@color/black</item>
+        <item name="colorPrimaryDark">@color/black</item>
+        <item name="colorAccent">@color/youtube_red</item>
+        <item name="colorSurface">@color/surface</item>
+        <item name="android:windowBackground">@color/black</item>
+        <item name="android:statusBarColor">@color/black</item>
+        <item name="android:navigationBarColor">@color/black</item>
+    </style>
+
+    <style name="Theme.MyTube.Sheet" parent="Theme.MaterialComponents.BottomSheetDialog">
+        <item name="colorPrimary">@color/white</item>
+        <item name="colorAccent">@color/youtube_red</item>
+        <item name="android:navigationBarColor">@color/surface</item>
+        <item name="bottomSheetStyle">@style/Widget.MyTube.Sheet</item>
+    </style>
+
+    <style name="Widget.MyTube.Sheet" parent="Widget.MaterialComponents.BottomSheet.Modal">
+        <item name="backgroundTint">@color/surface</item>
+        <item name="shapeAppearanceOverlay">@style/ShapeAppearance.MyTube.Sheet</item>
+    </style>
+
+    <style name="ShapeAppearance.MyTube.Sheet" parent="">
+        <item name="cornerFamily">rounded</item>
+        <item name="cornerSizeTopLeft">28dp</item>
+        <item name="cornerSizeTopRight">28dp</item>
+        <item name="cornerSizeBottomLeft">0dp</item>
+        <item name="cornerSizeBottomRight">0dp</item>
+    </style>
+
+    <!-- White is for the main action of a screen, grey for the others. -->
+    <style name="Widget.MyTube.Button" parent="Widget.MaterialComponents.Button.UnelevatedButton">
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">56dp</item>
+        <item name="android:insetTop">0dp</item>
+        <item name="android:insetBottom">0dp</item>
         <item name="android:textAllCaps">false</item>
-        <item name="strokeColor">@color/youtube_red</item>
-        <item name="rippleColor">@color/youtube_red</item>
+        <item name="android:textSize">16sp</item>
+        <item name="android:letterSpacing">0</item>
+        <item name="android:textColor">@color/button_primary_text</item>
+        <item name="iconTint">@color/button_primary_text</item>
+        <item name="iconGravity">textStart</item>
+        <item name="cornerRadius">28dp</item>
+        <item name="backgroundTint">@color/button_primary_bg</item>
+        <item name="rippleColor">@color/ripple_dark</item>
+    </style>
+
+    <style name="Widget.MyTube.Button.Secondary">
+        <item name="android:textColor">@color/white</item>
+        <item name="iconTint">@color/white</item>
+        <item name="backgroundTint">@color/surface_high</item>
+        <item name="rippleColor">@color/ripple</item>
+    </style>
+
+    <style name="Widget.MyTube.Card" parent="">
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:orientation">vertical</item>
+        <item name="android:background">@drawable/bg_card</item>
+        <item name="android:clipToOutline">true</item>
+        <item name="android:divider">@drawable/divider_row</item>
+        <item name="android:showDividers">middle</item>
+    </style>
+
+    <style name="Widget.MyTube.RoundButton" parent="">
+        <item name="android:layout_width">60dp</item>
+        <item name="android:layout_height">60dp</item>
+        <item name="android:background">@drawable/bg_round_button</item>
+        <item name="android:scaleType">center</item>
+    </style>
+
+    <style name="TextAppearance.MyTube.ScreenTitle" parent="TextAppearance.MaterialComponents.Headline4">
+        <item name="android:textSize">32sp</item>
+        <item name="android:textStyle">bold</item>
+        <item name="android:textColor">@color/white</item>
+        <item name="android:letterSpacing">0</item>
+    </style>
+
+    <style name="Widget.MyTube.Section" parent="">
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:layout_marginTop">24dp</item>
+        <item name="android:layout_marginBottom">10dp</item>
+        <item name="android:paddingStart">16dp</item>
+        <item name="android:paddingEnd">16dp</item>
+        <item name="android:textColor">@color/text_secondary</item>
+        <item name="android:textSize">14sp</item>
+        <item name="android:fontFamily">sans-serif-medium</item>
     </style>
 </resources>

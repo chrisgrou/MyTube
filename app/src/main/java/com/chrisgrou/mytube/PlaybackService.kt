@@ -8,7 +8,6 @@ import android.app.Service
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.graphics.Bitmap
-import android.graphics.BitmapFactory
 import android.media.AudioManager
 import android.os.Build
 import android.os.Bundle
@@ -24,9 +23,6 @@ import androidx.core.app.NotificationCompat
 import androidx.media.VolumeProviderCompat
 import androidx.media.app.NotificationCompat.MediaStyle
 import androidx.media.utils.MediaConstants
-import okhttp3.OkHttpClient
-import okhttp3.Request
-import java.io.IOException
 import kotlin.concurrent.thread
 
 /**
@@ -78,7 +74,6 @@ class PlaybackService : Service() {
 
     private lateinit var mediaSession: MediaSessionCompat
     private val mainHandler = Handler(Looper.getMainLooper())
-    private val httpClient by lazy { OkHttpClient() }
 
     /** The video [artwork] belongs to, or is being downloaded for. */
     private var artworkVideoId = ""
@@ -264,11 +259,8 @@ class PlaybackService : Service() {
         if (videoId == artworkVideoId) return
         artworkVideoId = videoId
         artwork = null
-        if (!VIDEO_ID.matches(videoId)) return
         thread(name = "artwork") {
-            val bitmap = THUMBNAILS.firstNotNullOfOrNull { (file, scaleDown) ->
-                download("https://i.ytimg.com/vi/$videoId/$file", scaleDown)
-            }
+            val bitmap = downloadThumbnail(videoId)
             mainHandler.post {
                 if (bitmap != null && videoId == artworkVideoId) {
                     artwork = bitmap
@@ -276,16 +268,6 @@ class PlaybackService : Service() {
                 }
             }
         }
-    }
-
-    private fun download(url: String, scaleDown: Int): Bitmap? = try {
-        httpClient.newCall(Request.Builder().url(url).build()).execute().use { response ->
-            val bytes = if (response.isSuccessful) response.body?.bytes() else null
-            val options = BitmapFactory.Options().apply { inSampleSize = scaleDown }
-            bytes?.let { BitmapFactory.decodeByteArray(it, 0, it.size, options) }
-        }
-    } catch (e: IOException) {
-        null
     }
 
     private fun createNotificationChannelIfNeeded() {
@@ -307,13 +289,6 @@ class PlaybackService : Service() {
         const val SEEK_STEP_MS = 10_000L
         const val TV_VOLUME_STEP = 5L
 
-        val VIDEO_ID = Regex("[\\w-]{11}")
-
-        /**
-         * File and how many times to shrink it: 1280x720, which some videos lack,
-         * then 320x180, which all have.
-         */
-        val THUMBNAILS = listOf("hq720.jpg" to 2, "mqdefault.jpg" to 1)
 
         fun send(command: String, value: Long) {
             PlaybackControl.send?.invoke(command, value)

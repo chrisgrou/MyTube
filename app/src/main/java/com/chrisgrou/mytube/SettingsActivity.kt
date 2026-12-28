@@ -1,6 +1,5 @@
 package com.chrisgrou.mytube
 
-import android.app.AlertDialog
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Intent
@@ -9,20 +8,21 @@ import android.os.Bundle
 import android.provider.Settings
 import android.view.View
 import android.widget.Button
-import android.widget.ImageButton
-import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.TextView
 import android.widget.Toast
+import androidx.annotation.StringRes
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.view.isVisible
 import androidx.lifecycle.lifecycleScope
-import com.chrisgrou.mytube.cast.showTvPairingDialog
+import com.chrisgrou.mytube.cast.TvPairingActivity
+import com.chrisgrou.mytube.ui.SettingRow
+import com.chrisgrou.mytube.ui.showChoiceSheet
+import com.chrisgrou.mytube.ui.showTextSheet
 import com.chrisgrou.mytube.update.UpdateChecker
 import com.chrisgrou.mytube.update.UpdateInfo
 import com.chrisgrou.mytube.update.UpdateInstaller
-import com.google.android.material.switchmaterial.SwitchMaterial
 import kotlinx.coroutines.launch
-import java.text.DateFormat
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -30,19 +30,15 @@ import java.util.Locale
 class SettingsActivity : AppCompatActivity() {
 
     private lateinit var prefs: Prefs
-    private lateinit var switchFilter: SwitchMaterial
-    private lateinit var switchBlockAds: SwitchMaterial
-    private lateinit var buttonVideoQuality: Button
-    private lateinit var buttonTv: Button
-    private lateinit var textCurrentVersion: TextView
-    private lateinit var buttonCheckUpdates: Button
-    private lateinit var textUpdateStatus: TextView
-    private lateinit var buttonDownloadInstall: Button
+    private lateinit var rowQuality: SettingRow
+    private lateinit var rowTv: SettingRow
+    private lateinit var textUpdateTitle: TextView
+    private lateinit var textUpdateDetail: TextView
+    private lateinit var textUpdateNotes: TextView
     private lateinit var progressUpdate: ProgressBar
-    private lateinit var containerHistory: LinearLayout
-    private lateinit var buttonCopyDebugLog: Button
-    private lateinit var buttonBack: ImageButton
+    private lateinit var buttonUpdate: Button
 
+    /** The newer version, once a check has found one; what [buttonUpdate] then installs. */
     private var pendingUpdate: UpdateInfo? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -50,58 +46,37 @@ class SettingsActivity : AppCompatActivity() {
         setContentView(R.layout.activity_settings)
 
         prefs = Prefs(this)
-        switchFilter = findViewById(R.id.switchFilterImagePosts)
-        switchBlockAds = findViewById(R.id.switchBlockAds)
-        buttonVideoQuality = findViewById(R.id.buttonVideoQuality)
-        textCurrentVersion = findViewById(R.id.textCurrentVersion)
-        buttonCheckUpdates = findViewById(R.id.buttonCheckUpdates)
-        textUpdateStatus = findViewById(R.id.textUpdateStatus)
-        buttonDownloadInstall = findViewById(R.id.buttonDownloadInstall)
+        rowQuality = findViewById(R.id.rowQuality)
+        rowTv = findViewById(R.id.rowTv)
+        textUpdateTitle = findViewById(R.id.textUpdateTitle)
+        textUpdateDetail = findViewById(R.id.textUpdateDetail)
+        textUpdateNotes = findViewById(R.id.textUpdateNotes)
         progressUpdate = findViewById(R.id.progressUpdate)
-        containerHistory = findViewById(R.id.containerHistory)
-        buttonCopyDebugLog = findViewById(R.id.buttonCopyDebugLog)
-        buttonBack = findViewById(R.id.buttonBack)
-        buttonBack.setOnClickListener { finish() }
+        buttonUpdate = findViewById(R.id.buttonUpdate)
 
-        switchFilter.isChecked = prefs.hideImagePosts
-        switchFilter.setOnCheckedChangeListener { _, isChecked ->
-            prefs.hideImagePosts = isChecked
-        }
+        findViewById<View>(R.id.buttonBack).setOnClickListener { finish() }
+        rowQuality.setOnClickListener { showVideoQualityPicker() }
+        rowTv.setOnClickListener { if (prefs.tv == null) pairTv() else showTvOptions() }
+        findViewById<SettingRow>(R.id.rowBlockAds).bindSwitch(prefs.blockAds) { prefs.blockAds = it }
+        findViewById<SettingRow>(R.id.rowHidePosts).bindSwitch(prefs.hideImagePosts) { prefs.hideImagePosts = it }
+        findViewById<SettingRow>(R.id.rowStartExperiment)
+            .bindSwitch(prefs.startExperiment) { prefs.startExperiment = it }
+        findViewById<View>(R.id.rowHistory).setOnClickListener { showHistory() }
+        findViewById<View>(R.id.rowDebugLog).setOnClickListener { copyDebugLogToClipboard() }
 
-        switchBlockAds.isChecked = prefs.blockAds
-        switchBlockAds.setOnCheckedChangeListener { _, isChecked ->
-            prefs.blockAds = isChecked
-        }
-
-        findViewById<SwitchMaterial>(R.id.switchStartExperiment).apply {
-            isChecked = prefs.startExperiment
-            setOnCheckedChangeListener { _, isChecked -> prefs.startExperiment = isChecked }
-        }
-
-        updateVideoQualityButtonLabel()
-        buttonVideoQuality.setOnClickListener { showVideoQualityPicker() }
-
-        buttonTv = findViewById(R.id.buttonTv)
-        updateTvButtonLabel()
-        buttonTv.setOnClickListener { if (prefs.tv == null) pairTv() else showTvOptions() }
-
-        textCurrentVersion.text = getString(
-            R.string.current_version,
-            "${BuildConfig.VERSION_NAME} (build ${BuildConfig.VERSION_CODE})"
-        )
-
-        buttonCheckUpdates.setOnClickListener { checkForUpdates() }
-        buttonDownloadInstall.setOnClickListener { onDownloadInstallClicked() }
-
-        renderHistory()
-
-        buttonCopyDebugLog.setOnClickListener { copyDebugLogToClipboard() }
+        buttonUpdate.setOnClickListener { pendingUpdate?.let(::downloadAndInstall) ?: checkForUpdates() }
+        checkForUpdates()
     }
 
-    // TEMPORARY: pairs with FeedScript.kt's seek-pause diagnostic logging and
-    // DebugLog. The user has no way to pull Logcat off their device, so this
-    // puts the captured lines on the clipboard to paste back into chat.
-    // Remove once the real cause is found.
+    override fun onResume() {
+        super.onResume()
+        rowQuality.summary = VideoQuality.fromId(prefs.videoQuality).label
+        // May have changed in TvPairingActivity.
+        showTv()
+    }
+
+    // TEMPORARY: the user has no way to pull Logcat off their device, so this
+    // puts DebugLog's lines on the clipboard to paste back into chat.
     private fun copyDebugLogToClipboard() {
         val log = DebugLog.getAll()
         if (log.isBlank()) {
@@ -114,138 +89,119 @@ class SettingsActivity : AppCompatActivity() {
         Toast.makeText(this, getString(R.string.debug_log_copied, lineCount), Toast.LENGTH_SHORT).show()
     }
 
+    /** [button] is null while there's nothing to press. */
+    private fun showUpdateState(@StringRes title: Int, detail: String, @StringRes button: Int?) {
+        textUpdateTitle.setText(title)
+        textUpdateDetail.text = detail
+        button?.let(buttonUpdate::setText)
+        buttonUpdate.isEnabled = button != null
+    }
+
     private fun checkForUpdates() {
-        buttonCheckUpdates.isEnabled = false
-        buttonDownloadInstall.visibility = View.GONE
-        pendingUpdate = null
-        textUpdateStatus.text = getString(R.string.checking_updates)
+        val current = BuildConfig.VERSION_CODE
+        val currentBuild = getString(R.string.update_current_build, current)
+        buttonUpdate.setText(R.string.check_updates)
+        showUpdateState(R.string.checking_updates, currentBuild, button = null)
+
+        lifecycleScope.launch {
+            runCatching {
+                UpdateChecker.checkForUpdate(BuildConfig.GITHUB_REPO, current)
+            }.onSuccess { update ->
+                if (update == null) {
+                    showUpdateState(R.string.up_to_date, currentBuild, R.string.check_updates)
+                    return@launch
+                }
+                pendingUpdate = update
+                showAvailable(update)
+                // The first line only repeats the build number.
+                val notes = update.releaseNotes.orEmpty().removePrefix("Build #${update.versionCode}").trim()
+                textUpdateNotes.text = notes
+                textUpdateNotes.isVisible = notes.isNotEmpty()
+            }.onFailure { error ->
+                showUpdateState(R.string.update_check_failed, error.message ?: currentBuild, R.string.check_updates)
+            }
+        }
+    }
+
+    private fun showAvailable(update: UpdateInfo) = showUpdateState(
+        R.string.update_available,
+        getString(R.string.update_builds, update.versionCode, BuildConfig.VERSION_CODE),
+        R.string.download_install,
+    )
+
+    private fun downloadAndInstall(update: UpdateInfo) {
+        if (!UpdateInstaller.canRequestInstall(this)) {
+            showUpdateState(
+                R.string.install_permission_needed,
+                getString(R.string.update_permission_detail),
+                R.string.download_install,
+            )
+            startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:$packageName")))
+            return
+        }
+
+        showUpdateState(R.string.downloading_update, getString(R.string.update_current_build, update.versionCode), null)
+        progressUpdate.progress = 0
+        progressUpdate.isVisible = true
 
         lifecycleScope.launch {
             val result = runCatching {
-                UpdateChecker.checkForUpdate(BuildConfig.GITHUB_REPO, BuildConfig.VERSION_CODE)
-            }
-
-            result.onSuccess { update ->
-                if (update != null) {
-                    pendingUpdate = update
-                    val notes = update.releaseNotes?.let { "\n\n$it" } ?: ""
-                    textUpdateStatus.text = getString(R.string.update_available, update.versionCode.toString()) + notes
-                    buttonDownloadInstall.visibility = View.VISIBLE
-                } else {
-                    textUpdateStatus.text = getString(R.string.up_to_date)
-                }
-            }.onFailure { error ->
-                textUpdateStatus.text = getString(R.string.update_check_failed, error.message)
-            }
-            buttonCheckUpdates.isEnabled = true
-        }
-    }
-
-    private fun onDownloadInstallClicked() {
-        val update = pendingUpdate ?: return
-        if (!UpdateInstaller.canRequestInstall(this)) {
-            textUpdateStatus.text = getString(R.string.install_permission_needed)
-            val intent = Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:$packageName"))
-            startActivity(intent)
-            return
-        }
-
-        buttonDownloadInstall.isEnabled = false
-        progressUpdate.visibility = View.VISIBLE
-        progressUpdate.isIndeterminate = true
-        textUpdateStatus.text = getString(R.string.downloading_update)
-
-        lifecycleScope.launch {
-            val uri = runCatching {
                 UpdateInstaller.downloadApk(this@SettingsActivity, update.apkUrl) { progress ->
-                    progressUpdate.isIndeterminate = false
                     progressUpdate.progress = (progress * 100).toInt()
                 }
-            }.getOrElse {
-                progressUpdate.visibility = View.GONE
-                buttonDownloadInstall.isEnabled = true
-                textUpdateStatus.text = it.message ?: "Αποτυχία λήψης"
-                return@launch
             }
-            progressUpdate.visibility = View.GONE
-            buttonDownloadInstall.isEnabled = true
-            UpdateInstaller.launchInstall(this@SettingsActivity, uri)
+            progressUpdate.isVisible = false
+            result.onSuccess { uri ->
+                showAvailable(update)
+                UpdateInstaller.launchInstall(this@SettingsActivity, uri)
+            }.onFailure { error ->
+                showUpdateState(R.string.update_download_failed, error.message.orEmpty(), R.string.download_install)
+            }
         }
-    }
-
-    private fun updateVideoQualityButtonLabel() {
-        val current = VideoQuality.fromId(prefs.videoQuality)
-        buttonVideoQuality.text = getString(R.string.pref_quality_button, current.label)
     }
 
     private fun showVideoQualityPicker() {
-        val options = VideoQuality.entries.toTypedArray()
-        val currentIndex = options.indexOf(VideoQuality.fromId(prefs.videoQuality))
-        AlertDialog.Builder(this)
-            .setTitle(R.string.pref_quality_title)
-            .setSingleChoiceItems(options.map { it.label }.toTypedArray(), currentIndex) { dialog, which ->
-                prefs.videoQuality = options[which].id
-                updateVideoQualityButtonLabel()
-                dialog.dismiss()
-            }
-            .setNegativeButton(android.R.string.cancel, null)
-            .show()
+        val options = VideoQuality.entries
+        showChoiceSheet(
+            this,
+            getString(R.string.pref_quality_title),
+            getString(R.string.pref_quality_summary),
+            options.map { it.label },
+            options.indexOf(VideoQuality.fromId(prefs.videoQuality)),
+        ) { index ->
+            prefs.videoQuality = options[index].id
+            rowQuality.summary = options[index].label
+        }
     }
 
-    private fun updateTvButtonLabel() {
-        val tv = prefs.tv
-        buttonTv.text = if (tv == null) getString(R.string.tv_pair_title) else getString(R.string.pref_tv_button, tv.name)
+    private fun showTv() {
+        rowTv.summary = prefs.tv?.name ?: getString(R.string.pref_tv_none)
     }
 
-    private fun pairTv() = showTvPairingDialog(this) { updateTvButtonLabel() }
+    private fun pairTv() = startActivity(Intent(this, TvPairingActivity::class.java))
 
     private fun showTvOptions() {
-        val options = arrayOf(getString(R.string.pref_tv_replace), getString(R.string.pref_tv_forget))
-        AlertDialog.Builder(this)
-            .setTitle(prefs.tv?.name)
-            .setItems(options) { _, which ->
-                if (which == 0) {
-                    pairTv()
-                } else {
-                    prefs.tv = null
-                    updateTvButtonLabel()
-                }
+        val options = listOf(getString(R.string.pref_tv_replace), getString(R.string.pref_tv_forget))
+        showChoiceSheet(this, getString(R.string.pref_tv_title), prefs.tv?.name.orEmpty(), options) { index ->
+            if (index == 0) {
+                pairTv()
+            } else {
+                prefs.tv = null
+                showTv()
             }
-            .setNegativeButton(android.R.string.cancel, null)
-            .show()
-    }
-
-    private fun renderHistory() {
-        containerHistory.removeAllViews()
-        val entries = prefs.historyEntries()
-        if (entries.isEmpty()) {
-            containerHistory.addView(makeInfoText(getString(R.string.history_empty)))
-            return
-        }
-        val formatter: DateFormat = SimpleDateFormat("dd/MM/yyyy HH:mm", Locale.getDefault())
-        // Newest-first list grows by one on every update, forever — only the
-        // most recent few are actually useful to see.
-        entries.take(HISTORY_ENTRIES_SHOWN).forEach { entry ->
-            val line = "${entry.versionName} (build ${entry.versionCode}) — ${formatter.format(Date(entry.timestampMillis))}"
-            containerHistory.addView(makeInfoText(line))
-        }
-        if (entries.size > HISTORY_ENTRIES_SHOWN) {
-            containerHistory.addView(
-                makeInfoText(getString(R.string.history_more, entries.size - HISTORY_ENTRIES_SHOWN))
-            )
         }
     }
 
-    private fun makeInfoText(text: String): TextView {
-        return TextView(this).apply {
-            this.text = text
-            setTextColor(0xFFCCCCCC.toInt())
-            textSize = 13f
-            setPadding(0, 4, 0, 4)
+    private fun showHistory() {
+        val formatter = SimpleDateFormat("dd/MM/yyyy HH:mm", Locale.getDefault())
+        // It grows with every update, and only the latest are useful to see.
+        val lines = prefs.historyEntries().take(HISTORY_ENTRIES_SHOWN).map { entry ->
+            "build ${entry.versionCode} · ${formatter.format(Date(entry.timestampMillis))}"
         }
+        showTextSheet(this, getString(R.string.section_history), lines.ifEmpty { listOf(getString(R.string.history_empty)) })
     }
 
-    companion object {
-        private const val HISTORY_ENTRIES_SHOWN = 6
+    private companion object {
+        const val HISTORY_ENTRIES_SHOWN = 10
     }
 }

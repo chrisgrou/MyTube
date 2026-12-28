@@ -2,7 +2,6 @@ package com.chrisgrou.mytube
 
 import android.Manifest
 import android.annotation.SuppressLint
-import android.app.AlertDialog
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.content.pm.ActivityInfo
@@ -50,8 +49,9 @@ import androidx.swiperefreshlayout.widget.SwipeRefreshLayout
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
 import com.chrisgrou.mytube.cast.TvCast
+import com.chrisgrou.mytube.cast.TvPairingActivity
+import com.chrisgrou.mytube.cast.TvRemoteSheet
 import com.chrisgrou.mytube.cast.fetchTitleAndChannel
-import com.chrisgrou.mytube.cast.showTvPairingDialog
 import java.util.Locale
 import kotlin.math.roundToInt
 
@@ -74,6 +74,9 @@ class MainActivity : AppCompatActivity() {
     private lateinit var buttonCast: ImageButton
 
     private lateinit var tvCast: TvCast
+
+    /** Open while the user is looking at it. */
+    private var tvRemote: TvRemoteSheet? = null
 
     /** The page's last report, whatever a TV may be playing meanwhile. */
     private var pageInfo = PlaybackInfo()
@@ -132,6 +135,11 @@ class MainActivity : AppCompatActivity() {
 
     private val notificationPermissionLauncher =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { /* no-op either way — see requestNotificationPermissionIfNeeded */ }
+
+    private val tvPairingLauncher =
+        registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+            if (result.resultCode == RESULT_OK) onCastButtonPressed()
+        }
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -367,8 +375,8 @@ class MainActivity : AppCompatActivity() {
         val tv = Prefs(this).tv
         val onTv = tvCast.info
         when {
-            onTv != null -> showCastDialog(onTv)
-            tv == null -> showTvPairingDialog(this) { onCastButtonPressed() }
+            onTv != null -> showTvRemote(onTv)
+            tv == null -> tvPairingLauncher.launch(Intent(this, TvPairingActivity::class.java))
             !tvCast.isActive -> {
                 showMessage(getString(R.string.cast_connecting, tv.name))
                 tvCast.connect(tv)
@@ -376,20 +384,17 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun showCastDialog(onTv: PlaybackInfo) {
-        val isOnPage = onTv.videoId == videoIdOnPage()
-        val switch = getString(if (isOnPage) R.string.cast_continue_here else R.string.cast_play_this)
-        AlertDialog.Builder(this)
-            .setTitle(getString(R.string.cast_playing_on, onTv.tvName))
-            .setItems(arrayOf(switch, getString(R.string.cast_disconnect))) { _, which ->
-                when {
-                    which == 1 -> tvCast.disconnect()
-                    isOnPage -> continueOnPhone()
-                    else -> castVideoOnPage()
-                }
-            }
-            .setNegativeButton(android.R.string.cancel, null)
-            .show()
+    private fun showTvRemote(onTv: PlaybackInfo) {
+        if (tvRemote != null) return
+        tvRemote = TvRemoteSheet(
+            context = this,
+            info = onTv,
+            isOnPage = { it.videoId == videoIdOnPage() },
+            control = { command, value -> tvCast.control(command, value) },
+            continueOnPhone = ::continueOnPhone,
+            castPage = ::castVideoOnPage,
+            onClosed = { tvRemote = null },
+        )
     }
 
     private fun castVideoOnPage() {
@@ -421,12 +426,14 @@ class MainActivity : AppCompatActivity() {
             pausedAt = null
             holdPageVisible(false)
             if (showInNotification(info)) playbackServiceRunning = true
+            tvRemote?.show(info)
             updateNativeButtons()
         }
 
         override fun onTvNotAnswering() = showMessage(getString(R.string.cast_not_answering))
 
         override fun onCastEnded(reason: TvCast.End) {
+            tvRemote?.close()
             if (PlaybackControl.info.tvName.isNotEmpty()) {
                 stopPlaybackService()
                 PlaybackControl.info = pageInfo

@@ -1,27 +1,23 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">MyTube</string>
-    <string name="settings_title">Ρυθμίσεις MyTube</string>
+    <string name="settings_title">Ρυθμίσεις</string>
     <string name="back">Πίσω</string>
 
     <string name="pref_filter_title">Απόκρυψη posts με εικόνες</string>
-    <string name="pref_filter_summary">Κρύβει τα community posts που δείχνουν εικόνες (όχι βίντεο, όχι Shorts, όχι προτεινόμενα βίντεο).</string>
+    <string name="pref_filter_summary">Βίντεο και Shorts μένουν</string>
 
     <string name="pref_adblock_title">Αποκλεισμός διαφημίσεων</string>
-    <string name="pref_adblock_summary">Μπλοκάρει ad/tracker domains, κρύβει τα sponsored αποτελέσματα στο feed, και αφαιρεί τις διαφημίσεις πριν/μέσα στα βίντεο.</string>
+    <string name="pref_adblock_summary">Στα βίντεο και στο feed</string>
 
     <string name="pref_quality_title">Ποιότητα βίντεο</string>
-    <string name="pref_quality_summary">Επιλέγεται αυτόματα σε κάθε βίντεο που ανοίγεις. "Αυτόματη" αφήνει το YouTube να διαλέξει.</string>
-    <string name="pref_quality_button">Ποιότητα: %1$s</string>
+    <string name="pref_quality_summary">Ισχύει σε κάθε βίντεο που ανοίγεις.</string>
 
-    <string name="pref_tv_title">Αναπαραγωγή σε TV</string>
-    <string name="pref_tv_summary">Στέλνει το βίντεο στο SmartTube ή στο YouTube της τηλεόρασης, με το κουμπί Cast στη σελίδα κάθε βίντεο.</string>
-    <string name="pref_tv_button">TV: %1$s</string>
+    <string name="pref_tv_title">Τηλεόραση</string>
     <string name="pref_tv_replace">Σύνδεση άλλης TV</string>
     <string name="pref_tv_forget">Αφαίρεση</string>
 
-    <string name="tv_pair_title">Σύνδεση TV με κωδικό</string>
-    <string name="tv_pair_instructions">Στην τηλεόραση, άνοιξε SmartTube → Ρυθμίσεις → Απομακρυσμένος έλεγχος (Remote control) και γράψε εδώ τον κωδικό που δείχνει.</string>
+    <string name="tv_pair_title">Σύνδεση TV</string>
     <string name="tv_pair_hint">Κωδικός TV</string>
     <string name="tv_pair_action">Σύνδεση</string>
     <string name="tv_pair_wrong_code">Καμία TV δεν έχει αυτόν τον κωδικό</string>
@@ -29,24 +25,19 @@
 
     <string name="cast_button">Αναπαραγωγή στην TV</string>
     <string name="cast_connecting">Σύνδεση με %1$s…</string>
-    <string name="cast_playing_on">Παίζει στην TV: %1$s</string>
-    <string name="cast_continue_here">Συνέχεια στο κινητό</string>
-    <string name="cast_play_this">Παίξε αυτό το βίντεο στην TV</string>
     <string name="cast_disconnect">Αποσύνδεση από την TV</string>
     <string name="cast_not_answering">Η TV δεν απάντησε ακόμα. Είναι ανοιχτό το SmartTube;</string>
     <string name="cast_tv_closed">Το SmartTube δεν είναι ανοιχτό στην TV.</string>
     <string name="cast_failed">Χάθηκε η σύνδεση με την TV.</string>
 
-    <string name="section_updates">Ενημερώσεις εφαρμογής</string>
-    <string name="current_version">Τρέχουσα έκδοση: %1$s</string>
     <string name="check_updates">Έλεγχος για ενημερώσεις</string>
-    <string name="checking_updates">Έλεγχος…</string>
-    <string name="up_to_date">Έχεις την τελευταία έκδοση.</string>
-    <string name="update_available">Διαθέσιμη νέα έκδοση (build %1$s)</string>
-    <string name="download_install">Λήψη &amp; εγκατάσταση</string>
-    <string name="downloading_update">Γίνεται λήψη της ενημέρωσης…</string>
-    <string name="install_permission_needed">Χρειάζεται άδεια εγκατάστασης από άγνωστες πηγές.</string>
-    <string name="update_check_failed">Ο έλεγχος ενημερώσεων απέτυχε: %1$s</string>
+    <string name="checking_updates">Έλεγχος για ενημερώσεις…</string>
+    <string name="up_to_date">Έχεις την τελευταία έκδοση</string>
+    <string name="update_available">Νέα έκδοση διαθέσιμη</string>
+    <string name="download_install">Ενημέρωση</string>
+    <string name="downloading_update">Λήψη ενημέρωσης…</string>
+    <string name="install_permission_needed">Χρειάζεται άδεια εγκατάστασης</string>
+    <string name="update_check_failed">Ο έλεγχος απέτυχε</string>
 
     <string name="brightness_indicator">Φωτεινότητα %1$d%%</string>
     <string name="volume_indicator">Ένταση %1$d%%</string>
@@ -61,14 +52,35 @@
 
     <string name="section_history">Ιστορικό ενημερώσεων</string>
     <string name="history_empty">Δεν υπάρχει ακόμα ιστορικό ενημερώσεων σε αυτή τη συσκευή.</string>
-    <string name="history_more">+ %1$d παλαιότερες</string>
 
     <string name="pref_start_experiment_title">Δοκιμή γρήγορης εκκίνησης</string>
-    <string name="pref_start_experiment_summary">Εναλλάσσει τρεις τρόπους ώστε το YouTube να μη βάζει διαφήμιση, άρα ούτε αναμονή. Αν ένα βίντεο δεν παίξει, ξαναφορτώνει κανονικά. Θέλει ανοιχτό τον αποκλεισμό διαφημίσεων.</string>
+    <string name="pref_start_experiment_summary">Προσωρινό. Θέλει ανοιχτό τον αποκλεισμό διαφημίσεων</string>
 
-    <string name="section_debug">Debug log (προσωρινό)</string>
-    <string name="debug_summary">Καταγράφει τι συμβαίνει στο βίντεο γύρω από ένα seek σε fullscreen. Μετά την αναπαραγωγή του προβλήματος, πάτα το κουμπί και κάνε paste το περιεχόμενο στη συνομιλία.</string>
     <string name="copy_debug_log">Αντιγραφή debug log</string>
     <string name="debug_log_copied">Το debug log αντιγράφηκε (%1$d γραμμές).</string>
-    <string name="debug_log_empty">Το debug log είναι άδειο — δοκίμασε πρώτα το seek σε fullscreen.</string>
+    <string name="debug_log_empty">Το debug log είναι άδειο. Παίξε πρώτα ένα βίντεο.</string>
+
+    <string name="section_playback">Αναπαραγωγή</string>
+    <string name="section_content">Περιεχόμενο</string>
+    <string name="section_app">Εφαρμογή</string>
+    <string name="pref_tv_none">Σύνδεση με κωδικό</string>
+
+    <string name="update_builds">build %1$d · έχεις το %2$d</string>
+    <string name="update_current_build">build %1$d</string>
+    <string name="update_download_failed">Η λήψη απέτυχε</string>
+    <string name="update_permission_detail">Άνοιξε τον διακόπτη για το MyTube και γύρνα εδώ</string>
+
+    <string name="tv_pair_step_open">Στην TV άνοιξε το SmartTube → Ρυθμίσεις → <b>Απομακρυσμένος έλεγχος</b></string>
+    <string name="tv_pair_step_type">Γράψε εδώ τον κωδικό που δείχνει</string>
+    <string name="tv_pair_connecting">Σύνδεση…</string>
+
+    <string name="remote_tv">Τηλεόραση: %1$s</string>
+    <string name="remote_position">Θέση στο βίντεο</string>
+    <string name="remote_volume">Ένταση</string>
+    <string name="remote_volume_percent">Ένταση %1$d%%</string>
+    <string name="remote_quieter">Πιο σιγά</string>
+    <string name="remote_louder">Πιο δυνατά</string>
+    <string name="remote_to_phone">Στο κινητό</string>
+    <string name="remote_play_this">Παίξε αυτό στην TV</string>
+    <string name="remote_disconnect">Αποσύνδεση</string>
 </resources>
