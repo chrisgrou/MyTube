@@ -169,7 +169,10 @@ class MainActivity : AppCompatActivity() {
         // genuinely shrinks the WebView's bounds.
         ViewCompat.setOnApplyWindowInsetsListener(rootContainer) { view, insets ->
             val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
-            view.setPadding(bars.left, bars.top, bars.right, bars.bottom)
+            // Edge-to-edge also means that the keyboard covers the page instead of
+            // making it shorter, and the box for a reply is at the bottom.
+            val keyboard = insets.getInsets(WindowInsetsCompat.Type.ime())
+            view.setPadding(bars.left, bars.top, bars.right, maxOf(bars.bottom, keyboard.bottom))
             keyboardOpen = insets.isVisible(WindowInsetsCompat.Type.ime())
             updateNativeButtons()
             WindowInsetsCompat.CONSUMED

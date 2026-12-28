@@ -141,7 +141,7 @@ object FeedScript {
       return obj;
     }
     if (obj.playabilityStatus) checkPlayability(obj);
-    if (obj.onResponseReceivedEndpoints) logReplies(obj.onResponseReceivedEndpoints);
+    if (obj.onResponseReceivedEndpoints || obj.onResponseReceivedCommands || obj.continuationContents) logReplies(obj);
     if (obj.videoDetails && obj.streamingData) {
       playerResponses[obj.videoDetails.videoId] = {
         at: Date.now(),
@@ -245,18 +245,24 @@ object FeedScript {
 
   // TEMPORARY: the page doesn't show who a reply without a name is for. This is to
   // see whether what YouTube sends does (see section 50 of PROJECT_CONTENT.md).
-  function logReplies(endpoints) {
+  function logReplies(response) {
     try {
-      endpoints.forEach(function(endpoint) {
-        var action = endpoint.appendContinuationItemsAction || endpoint.reloadContinuationItemsCommand || {};
-        (action.continuationItems || []).forEach(function(item, i) {
-          var reply = item.commentRenderer;
-          if (!reply) return;
-          window.MyTubeNative.logDebug('MyTube[reply] ' + i + ' id=' + reply.commentId +
-            ' n=' + (reply.replyCount || 0) +
-            ' text=' + origStringify(((reply.contentText || {}).runs || []).slice(0, 3).map(function(run) { return run.text.slice(0, 20); })) +
-            (i ? '' : ' keys=' + Object.keys(reply).join() + ' item=' + Object.keys(item).join() + ' action=' + Object.keys(action).join()));
-        });
+      var found = [];
+      (function search(value, path) {
+        if (!value || typeof value !== 'object' || path.length > 14) return;
+        for (var key in value) {
+          if (/^comment(Renderer|ViewModel|EntityPayload)$/.test(key)) found.push([path.concat(key).join('.'), value[key]]);
+          search(value[key], path.concat(key));
+        }
+      })(response, []);
+      found.forEach(function(entry, i) {
+        var reply = entry[1];
+        var id = reply.commentId || (reply.properties || {}).commentId || '';
+        // The id of a reply is that of the comment it is under, a dot, and its own.
+        if (id && id.indexOf('.') < 0) return;
+        window.MyTubeNative.logDebug('MyTube[reply] ' + entry[0] + ' id=' + id + ' n=' + (reply.replyCount || 0) +
+          ' text=' + origStringify(((reply.contentText || {}).runs || []).slice(0, 3).map(function(run) { return run.text.slice(0, 20); })) +
+          (i ? '' : ' keys=' + Object.keys(reply).join()));
       });
     } catch (e) {}
   }
@@ -574,6 +580,33 @@ object FeedScript {
     ].join('\n');
   })();
 
+  // Where a reply is written. YouTube opens it in the middle, over a darkened page;
+  // here it is a strip at the bottom, and the comments can be read and scrolled.
+  var REPLY_INPUT = '.YtmCommentReplyDialogRendererInput';
+  var REPLYING_ATTRIBUTE = 'data-mytube-replying';
+  var REPLY_CSS = (function() {
+    var box = '.dialog-container:has(' + REPLY_INPUT + ')';
+    var layout = box + ' .ytSpecDialogLayout';
+    return [
+      box + ' { margin: 0; align-items: flex-end; pointer-events: none; }',
+      box + ' ytw-scrim { display: none; }',
+      box + ' > dialog { pointer-events: auto; width: 100%; max-width: none; margin: 0; border-radius: 20px 20px 0 0; box-shadow: 0 -4px 16px rgba(0, 0, 0, 0.4); }',
+      // YouTube changes these two by the height of the screen, so also with the keyboard.
+      layout + 'Host { width: 100% !important; max-width: none !important; }',
+      layout + 'Container { display: flex !important; flex-direction: column !important; padding: 8px 12px 12px; }',
+      layout + 'ContentInner { padding: 0; }',
+      layout + 'Footer { order: -1; flex-wrap: nowrap; align-items: center; margin: 0; padding: 0 0 8px; }',
+      layout + 'Footer::before { content: attr(data-mytube-reply-to); flex: 1 1 0%; min-width: 0; padding: 0 4px; font-size: 14px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }',
+      box + ' .dialog-flex-button { flex: 0 0 auto; }',
+      layout + 'Button { padding: 0 0 0 8px; }',
+      box + ' ' + REPLY_INPUT + ' { display: block; box-sizing: border-box; width: 100%; height: auto; min-height: 56px; max-height: 104px; field-sizing: content; margin: 0; padding: 8px 12px; border-radius: 12px; resize: none; font-size: 15px; line-height: 20px; }',
+      // So that the last comments can be scrolled clear of it too.
+      'html[' + REPLYING_ATTRIBUTE + '] .engagement-panel-content-wrapper { padding-bottom: 160px; }',
+      // The keyboard leaves little room for them.
+      'html[' + REPLYING_ATTRIBUTE + '] .engagement-panel-section-list-header { display: none; }'
+    ].join('\n');
+  })();
+
   // What the user chose to hide (HideableElement.kt), as CSS so that nothing flashes
   // on screen first. Each is a rule of its own: one that a WebView can't read
   // doesn't take the others with it.
@@ -605,6 +638,9 @@ object FeedScript {
         taken = true;
       } else if (location.pathname === '/select_site' && target.closest('.mobile-topbar-back-arrow')) {
         taken = window.MyTubeNative.leaveYouTubeSettings();
+      } else if (findReplyInput() && target.closest('ytm-comment-renderer, .YtmCommentSimpleboxRendererHost')) {
+        // Would open a menu or leave the page, and lose what has been written.
+        taken = !target.closest('.YtmCommentRendererExpand');
       } else if (target.closest('.YtmCommentRendererTitle')) {
         // Only the picture leads to the channel; the name is part of the comment.
         var channel = target.closest('ytm-comment-renderer').querySelector('a.YtmCommentRendererIconContainer');
@@ -613,6 +649,8 @@ object FeedScript {
           taken = true;
         }
       }
+      if (!taken && target.closest('ytm-comment-renderer')) commentPressed = target.closest('ytm-comment-renderer');
+      if (target.closest('.YtmCommentSimpleboxRendererHost')) commentPressed = null;
     } catch (e) {}
     if (!taken) return;
     event.preventDefault();
@@ -667,7 +705,42 @@ object FeedScript {
     }
     place(top, 0);
     setIfChanged(list, THREADED_ATTRIBUTE, threadedReplies ? '' : null);
+    if (list.mytubeLogged !== replies.length) {
+      list.mytubeLogged = replies.length;
+      try { window.MyTubeNative.logDebug('MyTube[reply] shown=' + replies.length); } catch (e) {}
+    }
   }
+
+  // The comment whose menu was opened last, which is the one being replied to.
+  var commentPressed = null;
+  var replyInput = null;
+  function findReplyInput() {
+    var input = document.querySelector(REPLY_INPUT);
+    return input && input.closest('dialog') && input.getClientRects().length ? input : null;
+  }
+
+  function applyReplyBox() {
+    var input = findReplyInput();
+    if (input === replyInput) return;
+    replyInput = input;
+    setRootAttribute(REPLYING_ATTRIBUTE, input ? '' : null);
+    if (!input) return;
+    var footer = input.closest('dialog').querySelector('.ytSpecDialogLayoutFooter');
+    if (footer && commentPressed) footer.setAttribute('data-mytube-reply-to', '\u21aa ' + authorOf(commentPressed));
+    input.focus({ preventScroll: true });
+    showCommentPressed();
+  }
+
+  /** Scrolls the comments so that the one being replied to is right above the box. */
+  function showCommentPressed() {
+    if (!replyInput || !replyInput.isConnected || !commentPressed || !commentPressed.isConnected) return;
+    var scroller = commentPressed.closest('.engagement-panel-content-wrapper');
+    if (!scroller) return;
+    var hidden = commentPressed.getBoundingClientRect().bottom - replyInput.closest('dialog').getBoundingClientRect().top;
+    if (hidden > 0) scroller.scrollTop += hidden;
+  }
+  // The keyboard makes the page shorter.
+  window.addEventListener('resize', function() { requestAnimationFrame(showCommentPressed); });
 
   function authorOf(comment) {
     var link = comment.querySelector('a.YtmCommentRendererIconContainer');
@@ -704,7 +777,7 @@ object FeedScript {
     if (!document.getElementById('mytube-page-style')) {
       var style = document.createElement('style');
       style.id = 'mytube-page-style';
-      style.textContent = HOME_CSS + WATCH_CSS + COMMENTS_CSS + HIDE_CSS;
+      style.textContent = HOME_CSS + WATCH_CSS + COMMENTS_CSS + REPLY_CSS + HIDE_CSS;
       (document.head || document.documentElement).appendChild(style);
     }
   }
@@ -713,6 +786,7 @@ object FeedScript {
     try { applyPageStyle(); } catch (e) { console.error('MyTube applyPageStyle failed', e); }
     try { applyFilter(); } catch (e) { console.error('MyTube applyFilter failed', e); }
     try { applyReplies(); } catch (e) { console.error('MyTube applyReplies failed', e); }
+    try { applyReplyBox(); } catch (e) { console.error('MyTube applyReplyBox failed', e); }
     try { hideAds(); } catch (e) { console.error('MyTube hideAds failed', e); }
     try { skipVideoAd(); } catch (e) { console.error('MyTube skipVideoAd failed', e); }
   }
