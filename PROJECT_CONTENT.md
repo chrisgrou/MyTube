@@ -1113,3 +1113,10 @@ seek στο κέντρο (το κάλυπτε το δάχτυλο). Τώρα έ�
 - Το YouTube αφήνει άδειο το `h3.shortsLockupViewModelHostMetadataTitle` (και χωρίς τον κώδικά μας). Ο τίτλος υπάρχει μόνο στο
   `aria-label`: «τίτλος, 11 χιλιάδες προβολές - αναπαραγωγή Short». Το `applyShortTitles` κόβει από το τελευταίο «, » (τα δεκαδικά
   «5,3» δεν έχουν κενό) και το CSS τον δείχνει με `::before`. Αν το YouTube βάλει τίτλο, ο δικός μας δεν μπαίνει.
+
+### 57. Σίγαση σε ένα μόνο Short (v1.24.1)
+- Log του χρήστη στη v1.24.0: 22 βίντεο με `muted=false` και ένα Short με `muted=true`, το μόνο αργό (`loadToData=2310`). Η σίγαση μπήκε
+  αφού είχε τρέξει το `applyPreferredVolume` (μία φορά, στο `loadedmetadata`). Ποιος κώδικας του YouTube το κάνει δεν το ξέρουμε.
+- `restoreSound`: στο `playing` και 300ms μετά από `volumechange`, με `player.unMute()` και `video.muted=false`, έως 3 φορές ανά βίντεο.
+  Στο `/watch` όχι αν ο χρήστης άγγιξε τον player ή έχει επιλέξει σίγαση. Γράφει `MyTube[sound]` στο log.
+- Δοκιμές χωρίς σύνδεση: το «Watch in YouTube app» ανοίγει με `showModal()` και αδρανοποιεί τη σελίδα, άρα οι δοκιμές με άγγιγμα το απενεργοποιούν.

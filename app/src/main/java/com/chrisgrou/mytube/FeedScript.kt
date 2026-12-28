@@ -414,6 +414,7 @@ object FeedScript {
   }, true);
   document.addEventListener('loadstart', function(e) {
     lastLoadAt = Date.now();
+    soundRestored = 0;
     e.target.removeAttribute('data-mytube-volume-applied');
   }, true);
 
@@ -424,7 +425,38 @@ object FeedScript {
   }
 
   document.addEventListener('loadedmetadata', function(e) { applyPreferredVolume(e.target); }, true);
-  document.addEventListener('volumechange', function(e) { savePreferredVolume(e.target); }, true);
+  document.addEventListener('volumechange', function(e) {
+    savePreferredVolume(e.target);
+    // Not at once: YouTube also mutes a Short for a moment while it's swiped away.
+    if (e.target.muted) setTimeout(restoreSound, 300, e.target, 'volumechange');
+  }, true);
+  document.addEventListener('playing', function(e) { restoreSound(e.target, 'playing'); }, true);
+
+  // YouTube can also mute a video after we set its sound, as it did with a Short that
+  // was slow to load. Nobody asked for it, unless the player was touched since then.
+  var MAX_SOUND_RESTORES = 3;
+  var soundRestored = 0;
+  function restoreSound(videoEl, when) {
+    if (!videoEl.muted || videoEl.paused || !isBeingWatched(videoEl)) return;
+    if (!onShortsPage()) {
+      if (lastTouchAt >= lastLoadAt) return;
+      try { if (window.MyTubeNative.isPreferredMuted()) return; } catch (e) { return; }
+    }
+    if (soundRestored >= MAX_SOUND_RESTORES) return;
+    soundRestored++;
+    var player = videoEl.closest('.html5-video-player');
+    var byPlayer = '?';
+    try {
+      // The player remembers it too, and would mute the video again.
+      byPlayer = player.isMuted();
+      player.unMute();
+    } catch (e) {}
+    videoEl.muted = false;
+    try {
+      window.MyTubeNative.logDebug('MyTube[sound] restored at=' + when + ' afterLoad=' + (Date.now() - lastLoadAt) +
+        ' playerMuted=' + byPlayer + ' shorts=' + onShortsPage() + ' times=' + soundRestored);
+    } catch (e) {}
+  }
 
   var POST_SELECTOR = 'ytm-backstage-post-thread-renderer, ytm-backstage-post-renderer, ytm-post-multi-image-renderer, ytm-shared-post-renderer';
   var ITEM_WRAPPER_SELECTOR = 'ytm-rich-section-renderer, ytm-rich-item-renderer, ytm-item-section-renderer > div';
