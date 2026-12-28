@@ -1,17 +1,21 @@
 package com.chrisgrou.mytube
 
 import android.content.Context
+import android.graphics.Typeface
 import android.media.AudioManager
 import android.os.SystemClock
 import android.provider.Settings
+import android.text.SpannableString
 import android.text.format.DateUtils
+import android.text.style.ForegroundColorSpan
+import android.text.style.StyleSpan
 import android.view.Gravity
-import android.view.View
 import android.view.Window
 import android.widget.FrameLayout
-import android.widget.TextView
-import androidx.core.view.isVisible
-import com.chrisgrou.mytube.ui.LevelBar
+import androidx.annotation.DrawableRes
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
+import com.chrisgrou.mytube.ui.GesturePill
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -27,15 +31,8 @@ class FullscreenControls(
     private val density = context.resources.displayMetrics.density
     private val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
 
-    private val brightnessBar = LevelBar(context, R.drawable.ic_brightness)
-    private val volumeBar = LevelBar(context, R.drawable.ic_volume_up)
-    private val textSeek = TextView(context).apply {
-        setBackgroundResource(R.drawable.bg_seek_indicator)
-        setTextColor(context.getColor(R.color.white))
-        textSize = 20f
-        gravity = Gravity.CENTER
-        setPadding((22 * density).roundToInt(), (12 * density).roundToInt(), (22 * density).roundToInt(), (12 * density).roundToInt())
-    }
+    /** At the top, in the middle: out of the way of the fingers and of YouTube's controls. */
+    private val pill = GesturePill(context)
 
     /**
      * What was there when the drag began; null in between. Always worked out from
@@ -47,21 +44,15 @@ class FullscreenControls(
     private var seekTarget = 0L
 
     init {
-        val margin = (28 * density).roundToInt()
-        show(brightnessBar, Gravity.START or Gravity.CENTER_VERTICAL, margin)
-        show(volumeBar, Gravity.END or Gravity.CENTER_VERTICAL, margin)
-        show(textSeek, Gravity.CENTER, 0)
-        layout.listener = this
-    }
-
-    private fun show(view: View, gravity: Int, margin: Int) {
-        view.isVisible = false
-        val params = FrameLayout.LayoutParams(
-            FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, gravity
+        layout.addView(
+            pill,
+            FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                Gravity.TOP or Gravity.CENTER_HORIZONTAL,
+            )
         )
-        params.marginStart = margin
-        params.marginEnd = margin
-        layout.addView(view, params)
+        layout.listener = this
     }
 
     // A live stream has no length to move through.
@@ -73,7 +64,7 @@ class FullscreenControls(
             // Not all the way to 0, which turns some screens off.
             val level = (start + fraction / FULL_RANGE).coerceIn(0.01f, 1f)
             window.attributes = window.attributes.apply { screenBrightness = level }
-            showLevel(brightnessBar, level)
+            showLevel(R.drawable.ic_brightness, level)
         }
         PlayerGestureLayout.Drag.VOLUME -> {
             val max = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
@@ -82,13 +73,12 @@ class FullscreenControls(
             val level = (start + fraction / FULL_RANGE).coerceIn(0f, 1f)
             // Flag 0: no system volume UI, this shows its own.
             audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, (level * max).roundToInt(), 0)
-            showLevel(volumeBar, level)
+            showLevel(if (level == 0f) R.drawable.ic_volume_off else R.drawable.ic_volume_up, level)
         }
         PlayerGestureLayout.Drag.SEEK -> {
             val info = playback()
             val start = startPosition ?: info.positionAt(SystemClock.elapsedRealtime()).also { startPosition = it }
-            val range = info.durationMs.coerceAtMost(SEEK_ACROSS_SCREEN_MS)
-            seekTarget = (start + (fraction * range).toLong()).coerceIn(0, info.durationMs)
+            seekTarget = (start + seekDistance(fraction, info.durationMs)).coerceIn(0, info.durationMs)
             showSeek(seekTarget - start, info.durationMs)
         }
     }
@@ -97,22 +87,38 @@ class FullscreenControls(
         if (startPosition != null && !cancelled) seekTo(seekTarget)
         startLevel = null
         startPosition = null
-        brightnessBar.isVisible = false
-        volumeBar.isVisible = false
-        textSeek.isVisible = false
+        pill.hide()
     }
 
-    private fun showLevel(bar: LevelBar, level: Float) {
-        bar.level = level
-        bar.isVisible = true
+    /**
+     * Gets faster the further the finger goes: a short drag is for finding the
+     * right second, one across the whole width covers the whole video.
+     */
+    private fun seekDistance(fraction: Float, duration: Long): Long {
+        val slow = duration.coerceAtMost(SEEK_SLOW_RANGE_MS)
+        return (fraction * slow + fraction * abs(fraction) * (duration - slow)).toLong()
+    }
+
+    private fun showLevel(@DrawableRes icon: Int, level: Float) {
+        placePill()
+        pill.show(icon, level, R.color.white, "${(level * 100).roundToInt()}%")
     }
 
     private fun showSeek(change: Long, duration: Long) {
-        val sign = if (change < 0) "−" else "+"
-        textSeek.text = context.getString(
-            R.string.seek_indicator, sign + time(abs(change)), time(seekTarget), time(duration)
-        )
-        textSeek.isVisible = true
+        placePill()
+        val target = time(seekTarget)
+        val text = SpannableString("$target  ${if (change < 0) "−" else "+"}${time(abs(change))}")
+        text.setSpan(StyleSpan(Typeface.BOLD), 0, target.length, 0)
+        text.setSpan(ForegroundColorSpan(context.getColor(R.color.text_secondary)), target.length, text.length, 0)
+        val icon = if (change < 0) R.drawable.ic_fast_rewind else R.drawable.ic_fast_forward
+        pill.show(icon, seekTarget / duration.toFloat(), R.color.youtube_red, text)
+    }
+
+    /** Upright, the camera may be where the pill goes. */
+    private fun placePill() {
+        val cutout = ViewCompat.getRootWindowInsets(layout)
+            ?.getInsets(WindowInsetsCompat.Type.displayCutout())?.top ?: 0
+        pill.translationY = cutout + 20 * density
     }
 
     /** As YouTube writes it: 0:57, 12:48, 1:02:03. */
@@ -133,7 +139,7 @@ class FullscreenControls(
         /** The part of the height to drag across for the whole range. */
         const val FULL_RANGE = 0.7f
 
-        /** How far a drag across the whole width goes, unless the video is shorter. */
-        const val SEEK_ACROSS_SCREEN_MS = 120_000L
+        /** How far the whole width would go at the speed a drag starts with. */
+        const val SEEK_SLOW_RANGE_MS = 120_000L
     }
 }

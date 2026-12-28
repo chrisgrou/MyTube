@@ -41,9 +41,6 @@
     <string name="update_check_failed">Ο έλεγχος απέτυχε</string>
 
 
-    <!-- How far, then where to and out of how much. -->
-    <string name="seek_indicator">%1$s\n%2$s / %3$s</string>
-
     <string name="playback_notification_channel">Αναπαραγωγή</string>
     <string name="playback_action_play">Play</string>
     <string name="playback_action_pause">Παύση</string>
