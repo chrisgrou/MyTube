@@ -62,6 +62,10 @@ class SettingsActivity : AppCompatActivity() {
         rowTv.setOnClickListener { if (prefs.tv == null) pairTv() else showTvOptions() }
         findViewById<SettingRow>(R.id.rowBlockAds).bindSwitch(prefs.blockAds) { prefs.blockAds = it }
         findViewById<SettingRow>(R.id.rowHidePosts).bindSwitch(prefs.hideImagePosts) { prefs.hideImagePosts = it }
+        for (element in HideableElement.entries) {
+            findViewById<SettingRow>(element.row)
+                .bindSwitch(prefs.isHidden(element)) { prefs.setHidden(element, it) }
+        }
         findViewById<SettingRow>(R.id.rowFastStart)
             .bindSwitch(prefs.fastStart) { prefs.fastStart = it }
         findViewById<View>(R.id.rowYouTubeSettings).setOnClickListener { openYouTubeSettings() }

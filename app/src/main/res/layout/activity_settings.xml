@@ -166,14 +166,62 @@
                     app:rowTitle="@string/pref_adblock_title"
                     app:rowSummary="@string/pref_adblock_summary"
                     app:rowHasSwitch="true" />
+            </LinearLayout>
+
+            <TextView
+                style="@style/Widget.MyTube.Section"
+                android:accessibilityHeading="true"
+                android:text="@string/section_hide" />
+
+            <LinearLayout style="@style/Widget.MyTube.Card">
+
+                <com.chrisgrou.mytube.ui.SettingRow
+                    android:id="@+id/rowHideTags"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    app:rowIcon="@drawable/ic_tag"
+                    app:rowTitle="@string/pref_hide_tags"
+                    app:rowHasSwitch="true" />
+
+                <com.chrisgrou.mytube.ui.SettingRow
+                    android:id="@+id/rowHideHomeShorts"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    app:rowIcon="@drawable/ic_shorts"
+                    app:rowTitle="@string/pref_hide_home_shorts"
+                    app:rowHasSwitch="true" />
+
+                <com.chrisgrou.mytube.ui.SettingRow
+                    android:id="@+id/rowHideShortsTab"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    app:rowIcon="@drawable/ic_tab_bar"
+                    app:rowTitle="@string/pref_hide_shorts_tab"
+                    app:rowHasSwitch="true" />
 
                 <com.chrisgrou.mytube.ui.SettingRow
                     android:id="@+id/rowHidePosts"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     app:rowIcon="@drawable/ic_hide_image"
-                    app:rowTitle="@string/pref_filter_title"
+                    app:rowTitle="@string/pref_hide_posts"
                     app:rowSummary="@string/pref_filter_summary"
+                    app:rowHasSwitch="true" />
+
+                <com.chrisgrou.mytube.ui.SettingRow
+                    android:id="@+id/rowHideComments"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    app:rowIcon="@drawable/ic_comment"
+                    app:rowTitle="@string/pref_hide_comments"
+                    app:rowHasSwitch="true" />
+
+                <com.chrisgrou.mytube.ui.SettingRow
+                    android:id="@+id/rowHideRelated"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    app:rowIcon="@drawable/ic_video_library"
+                    app:rowTitle="@string/pref_hide_related"
                     app:rowHasSwitch="true" />
             </LinearLayout>
 

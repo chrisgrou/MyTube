@@ -31,6 +31,13 @@ class WebAppInterface(
         return Prefs(context).hideImagePosts
     }
 
+    /** The ids of HideableElement, separated by spaces. */
+    @JavascriptInterface
+    fun getHiddenElements(): String {
+        val prefs = Prefs(context)
+        return HideableElement.entries.filter(prefs::isHidden).joinToString(" ") { it.id }
+    }
+
     @JavascriptInterface
     fun isAdBlockEnabled(): Boolean {
         return Prefs(context).blockAds
@@ -97,8 +104,7 @@ class WebAppInterface(
         mainHandler.post { onVideoAspectChanged(height > width) }
     }
 
-    // TEMPORARY: backs the seek-pause diagnostic logging in FeedScript.kt —
-    // see DebugLog's doc comment. Remove both once the real cause is found.
+    /** For the lines FeedScript.kt adds to the debug log that Settings copies. */
     @JavascriptInterface
     fun logDebug(message: String) {
         DebugLog.add(message)

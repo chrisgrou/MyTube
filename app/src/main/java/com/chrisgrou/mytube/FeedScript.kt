@@ -51,10 +51,12 @@ object FeedScript {
   var adBlockEnabled = true;
   var fastStartEnabled = false;
   var homeLayout = 'cards';
+  var hiddenElements = '';
   function readPreferences() {
     try { hideEnabled = window.MyTubeNative.isHideImagePostsEnabled(); } catch (e) {}
     try { adBlockEnabled = window.MyTubeNative.isAdBlockEnabled(); } catch (e) {}
     try { homeLayout = window.MyTubeNative.getHomeLayout(); } catch (e) {}
+    try { hiddenElements = window.MyTubeNative.getHiddenElements(); } catch (e) {}
     try { fastStartEnabled = window.MyTubeNative.isFastStartEnabled(); } catch (e) {}
   }
   readPreferences();
@@ -143,7 +145,6 @@ object FeedScript {
         ads: (obj.adPlacements || []).length + (obj.adSlots || []).length
       };
       if (!onShortsPage()) {
-        logPlayerConfig(obj);
         undoPreviewMode(obj);
       }
     }
@@ -237,17 +238,6 @@ object FeedScript {
 
   function isRequestChanged(videoId) {
     return !!requestVariants[videoId] && requestVariants[videoId] !== 'gave-up';
-  }
-
-  // What YouTube asks of the player, to compare with and without the change.
-  function logPlayerConfig(response) {
-    try {
-      var config = Object.assign({}, response.playerConfig);
-      delete config.mediaCommonConfig;
-      window.MyTubeNative.logDebug('MyTube[config] try=' + (requestVariants[response.videoDetails.videoId] || 'none') +
-        ' keys=' + Object.keys(response).join() +
-        ' playerConfig=' + origStringify(config).slice(0, 1200));
-    } catch (e) {}
   }
 
   var origStringify = JSON.stringify;
@@ -530,6 +520,24 @@ object FeedScript {
     ].join('\n') + '}';
   })();
 
+  // What the user chose to hide (HideableElement.kt), as CSS so that nothing flashes
+  // on screen first. Each is a rule of its own: one that a WebView can't read
+  // doesn't take the others with it.
+  var HIDE_ATTRIBUTE = 'data-mytube-hide';
+  var HIDE_CSS = [
+    ['tags', HOME_ATTRIBUTE, '.rich-grid-sticky-header'],
+    ['home-shorts', HOME_ATTRIBUTE, 'ytm-rich-section-renderer:has(ytm-shorts-lockup-view-model)'],
+    ['shorts-tab', '', 'ytm-pivot-bar-item-renderer:has(.pivot-shorts)'],
+    ['comments', WATCH_ATTRIBUTE, 'ytm-item-section-renderer:has(comments-entry-point-teaser-view-model)'],
+    ['related', WATCH_ATTRIBUTE, 'ytm-item-section-renderer[section-identifier="related-items"]']
+  ].map(function(rule) {
+    return 'html[' + HIDE_ATTRIBUTE + '~="' + rule[0] + '"]' + (rule[1] && '[' + rule[1] + ']') +
+      ' ' + rule[2] + ' { display: none !important; }';
+  }).concat(
+    // Without the tags, the first video would touch the header.
+    'html[' + HIDE_ATTRIBUTE + '~="tags"][' + HOME_ATTRIBUTE + '] .rich-grid-renderer-contents { padding-top: 8px; }'
+  ).join('\n');
+
   // YouTube's own settings button, in the header of the "You" page, opens the app's
   // settings; those have a row that leads to YouTube's, whose back arrow then has to
   // return to the app's.
@@ -559,10 +567,11 @@ object FeedScript {
   function applyPageStyle() {
     setRootAttribute(HOME_ATTRIBUTE, location.pathname === '/' ? homeLayout : null);
     setRootAttribute(WATCH_ATTRIBUTE, location.pathname === '/watch' ? '' : null);
+    setRootAttribute(HIDE_ATTRIBUTE, hiddenElements || null);
     if (!document.getElementById('mytube-page-style')) {
       var style = document.createElement('style');
       style.id = 'mytube-page-style';
-      style.textContent = HOME_CSS + WATCH_CSS;
+      style.textContent = HOME_CSS + WATCH_CSS + HIDE_CSS;
       (document.head || document.documentElement).appendChild(style);
     }
   }
@@ -738,34 +747,6 @@ object FeedScript {
       }
     }, SEEK_RESUME_GRACE_MS);
   }, true);
-
-  // ---------------------------------------------------------------------------
-  // TEMPORARY diagnostic logging for the "seek in fullscreen leaves it paused"
-  // bug (v1.7.3's fix — not hiding the WebView anymore — did not resolve it).
-  // The user has no way to pull Logcat off their device, so this also feeds
-  // DebugLog (via the MyTubeNative bridge) — SettingsActivity has a "copy
-  // debug log" button that puts these lines on the clipboard to paste back.
-  // Remove both once the real cause is found.
-  // ---------------------------------------------------------------------------
-  function logVideoEvent(type, video) {
-    if (!video) return;
-    try {
-      var line = 'MyTube[seekdebug] ' + type +
-        ' t=' + Date.now() +
-        ' paused=' + video.paused +
-        ' currentTime=' + video.currentTime.toFixed(2) +
-        ' readyState=' + video.readyState +
-        ' networkState=' + video.networkState +
-        ' ended=' + video.ended;
-      console.log(line);
-      if (window.MyTubeNative && window.MyTubeNative.logDebug) {
-        window.MyTubeNative.logDebug(line);
-      }
-    } catch (e) {}
-  }
-  ['seeking', 'seeked', 'pause', 'play', 'playing', 'waiting', 'stalled', 'canplay', 'suspend'].forEach(function(type) {
-    document.addEventListener(type, function(e) { logVideoEvent(type, e.target); }, true);
-  });
 
   // ---------------------------------------------------------------------------
   // Where the time goes when a video starts, one line per video. The wait turned

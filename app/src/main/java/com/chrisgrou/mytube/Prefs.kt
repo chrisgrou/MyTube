@@ -19,6 +19,12 @@ class Prefs(context: Context) {
         get() = sp.getBoolean(KEY_HIDE_IMAGE_POSTS, true)
         set(value) = sp.edit().putBoolean(KEY_HIDE_IMAGE_POSTS, value).apply()
 
+    /** Besides image posts, which are older and have a preference of their own. */
+    fun isHidden(element: HideableElement) = sp.getBoolean(KEY_HIDE_PREFIX + element.id, false)
+
+    fun setHidden(element: HideableElement, hidden: Boolean) =
+        sp.edit().putBoolean(KEY_HIDE_PREFIX + element.id, hidden).apply()
+
     var blockAds: Boolean
         get() = sp.getBoolean(KEY_BLOCK_ADS, true)
         set(value) = sp.edit().putBoolean(KEY_BLOCK_ADS, value).apply()
@@ -106,6 +112,7 @@ class Prefs(context: Context) {
     companion object {
         private const val KEY_HIDE_IMAGE_POSTS = "hide_image_posts"
         private const val KEY_BLOCK_ADS = "block_ads"
+        private const val KEY_HIDE_PREFIX = "hide_"
         private const val KEY_FAST_START = "fast_start"
         private const val KEY_HOME_LAYOUT = "home_layout"
         private const val KEY_VIDEO_QUALITY = "video_quality"
