@@ -958,12 +958,16 @@ overlay controls (το tap κάνει μόνο play/pause).
 - `Theme.MyTube.Native` (πάντα σκούρο) μόνο για τις δικές μας οθόνες. Η `MainActivity` μένει DayNight
   επίτηδες: από το theme της το WebView λέει στο YouTube αν θέλουμε light ή dark.
 
-**Μένουν**: Αρχική με **επιλογή του χρήστη στις Ρυθμίσεις: μεγάλες κάρτες ή λίστα** (έστειλε .mht της
-Αρχικής: κάρτες `ytm-rich-item-renderer > yt-lockup-view-model > .ytLockupViewModelHost`), σελίδα βίντεο,
-μπάρες φωτεινότητας/έντασης στο fullscreen. Ο player και το ύψος της κεφαλίδας του YouTube δεν
-αλλάζουν (βλ. v1.8.3).
+- **Αρχική** (`HomeLayout`: `cards` προεπιλογή, `list`): μόνο CSS (`HOME_CSS` στο `FeedScript.kt`), που
+  ισχύει όσο το `<html>` έχει `data-mytube-home`, δηλαδή μόνο στο path `/`. Στηρίζεται στο .mht του
+  χρήστη: `ytm-rich-item-renderer.rich-item-single-standard-column > yt-lockup-view-model`. Αν το
+  YouTube αλλάξει τα ονόματα, απλώς δεν θα κάνει τίποτα.
+- Παγίδες: `shouldRemoveExpandedCorners` κόβει τις γωνίες των φύλλων· το `SwitchCompat` αγνοεί τα inset.
+
+**Μένουν**: σελίδα βίντεο, μπάρες φωτεινότητας/έντασης στο fullscreen. Ο player και το ύψος της
+κεφαλίδας του YouTube δεν αλλάζουν (βλ. v1.8.3).
 
 ### 40. Build και screenshots στο cloud session
 Το περιβάλλον «MyTube» επιτρέπει το `dl.google.com`, άρα το πλήρες build γίνεται και εκεί (SDK 34 +
-build-tools 34.0.0 με το χέρι, `/opt/gradle`). Το Maven Central απαντά συχνά 429: λίγοι workers και
-επανάληψη. Οι οθόνες φωτογραφίζονται με Robolectric (native graphics, PixelCopy), εκτός repo.
+build-tools 34.0.0 με το χέρι, `/opt/gradle`). Το Maven Central απαντά 429 (όριο ανά IP): λίγοι
+workers και αραιές επαναλήψεις. Οι οθόνες φωτογραφίζονται με Robolectric (native graphics, PixelCopy), εκτός repo.

@@ -32,6 +32,7 @@ class SettingsActivity : AppCompatActivity() {
     private lateinit var prefs: Prefs
     private lateinit var rowQuality: SettingRow
     private lateinit var rowTv: SettingRow
+    private lateinit var rowHome: SettingRow
     private lateinit var textUpdateTitle: TextView
     private lateinit var textUpdateDetail: TextView
     private lateinit var textUpdateNotes: TextView
@@ -48,6 +49,7 @@ class SettingsActivity : AppCompatActivity() {
         prefs = Prefs(this)
         rowQuality = findViewById(R.id.rowQuality)
         rowTv = findViewById(R.id.rowTv)
+        rowHome = findViewById(R.id.rowHome)
         textUpdateTitle = findViewById(R.id.textUpdateTitle)
         textUpdateDetail = findViewById(R.id.textUpdateDetail)
         textUpdateNotes = findViewById(R.id.textUpdateNotes)
@@ -56,6 +58,7 @@ class SettingsActivity : AppCompatActivity() {
 
         findViewById<View>(R.id.buttonBack).setOnClickListener { finish() }
         rowQuality.setOnClickListener { showVideoQualityPicker() }
+        rowHome.setOnClickListener { showHomeLayoutPicker() }
         rowTv.setOnClickListener { if (prefs.tv == null) pairTv() else showTvOptions() }
         findViewById<SettingRow>(R.id.rowBlockAds).bindSwitch(prefs.blockAds) { prefs.blockAds = it }
         findViewById<SettingRow>(R.id.rowHidePosts).bindSwitch(prefs.hideImagePosts) { prefs.hideImagePosts = it }
@@ -71,6 +74,7 @@ class SettingsActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         rowQuality.summary = VideoQuality.fromId(prefs.videoQuality).label
+        rowHome.summary = getString(prefs.homeLayout.label)
         // May have changed in TvPairingActivity.
         showTv()
     }
@@ -171,6 +175,20 @@ class SettingsActivity : AppCompatActivity() {
         ) { index ->
             prefs.videoQuality = options[index].id
             rowQuality.summary = options[index].label
+        }
+    }
+
+    private fun showHomeLayoutPicker() {
+        val options = HomeLayout.entries
+        showChoiceSheet(
+            this,
+            getString(R.string.pref_home_title),
+            getString(R.string.pref_home_summary),
+            options.map { getString(it.label) },
+            options.indexOf(prefs.homeLayout),
+        ) { index ->
+            prefs.homeLayout = options[index]
+            rowHome.summary = getString(options[index].label)
         }
     }
 

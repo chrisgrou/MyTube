@@ -16,6 +16,7 @@ fun createSheet(context: Context, @LayoutRes layout: Int) =
     BottomSheetDialog(context, R.style.Theme_MyTube_Sheet).apply {
         setContentView(layout)
         behavior.skipCollapsed = true
+        behavior.setShouldRemoveExpandedCorners(false)
         behavior.state = BottomSheetBehavior.STATE_EXPANDED
     }
 

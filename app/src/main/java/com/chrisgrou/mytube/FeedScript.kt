@@ -50,9 +50,11 @@ object FeedScript {
   var hideEnabled = true;
   var adBlockEnabled = true;
   var startExperimentEnabled = false;
+  var homeLayout = 'cards';
   function readPreferences() {
     try { hideEnabled = window.MyTubeNative.isHideImagePostsEnabled(); } catch (e) {}
     try { adBlockEnabled = window.MyTubeNative.isAdBlockEnabled(); } catch (e) {}
+    try { homeLayout = window.MyTubeNative.getHomeLayout(); } catch (e) {}
     try { startExperimentEnabled = window.MyTubeNative.isStartExperimentEnabled(); } catch (e) {}
   }
   readPreferences();
@@ -449,7 +451,53 @@ object FeedScript {
     }
   }
 
+  // ---------------------------------------------------------------------------
+  // Look of the home page: large cards or a compact list (HomeLayout.kt), and
+  // bigger category chips. Only on the home page, whose markup is the one that
+  // was checked; if YouTube changes it, this simply stops having an effect.
+  // ---------------------------------------------------------------------------
+  var HOME_ATTRIBUTE = 'data-mytube-home';
+  var HOME_CSS = (function() {
+    var chip = 'ytm-chip-cloud-chip-renderer';
+    var item = 'ytm-rich-item-renderer.rich-item-single-standard-column';
+    var all = 'html[' + HOME_ATTRIBUTE + '] ';
+    var cards = 'html[' + HOME_ATTRIBUTE + '="cards"] ' + item;
+    var list = 'html[' + HOME_ATTRIBUTE + '="list"] ' + item;
+    return [
+      all + '.chip-bar-contents ' + chip + ' { padding: 4px 0; }',
+      all + chip + ' .chip-container { height: 40px; padding: 0 16px; border-radius: 20px; font-size: 15px; }',
+      all + item + ' { padding-left: 12px; padding-right: 12px; box-sizing: border-box; }',
+      all + item + ' .ytLockupViewModelMetadata { margin-left: 0; margin-right: 0; }',
+      all + item + ' yt-thumbnail-view-model { border-radius: 16px; overflow: hidden; }',
+      cards + ' .ytLockupMetadataViewModelTitle { font-size: 17px; line-height: 23px; }',
+      list + ' { padding-top: 8px; padding-bottom: 8px; }',
+      list + ' .ytLockupViewModelWrapper { margin-bottom: 0; }',
+      list + ' .ytLockupViewModelVertical { flex-direction: row; }',
+      list + ' .ytLockupViewModelContentImage { flex: 0 0 42%; width: 42%; padding: 0 12px 0 0; align-items: flex-start; box-sizing: border-box; }',
+      list + ' yt-thumbnail-view-model { width: 100%; border-radius: 12px; }',
+      list + ' .ytLockupViewModelMetadata { flex: 1 1 0%; }',
+      list + ' .ytLockupMetadataViewModelAvatar { display: none; }',
+      list + ' .ytLockupMetadataViewModelTitle { font-size: 15px; line-height: 20px; -webkit-line-clamp: 3; }',
+      list + ' .ytContentMetadataViewModelMetadataText { overflow: hidden; text-overflow: ellipsis; max-width: 100%; }'
+    ].join('\n');
+  })();
+
+  function applyHomeLayout() {
+    var root = document.documentElement;
+    var layout = location.pathname === '/' ? homeLayout : '';
+    if ((root.getAttribute(HOME_ATTRIBUTE) || '') !== layout) {
+      if (layout) root.setAttribute(HOME_ATTRIBUTE, layout); else root.removeAttribute(HOME_ATTRIBUTE);
+    }
+    if (layout && !document.getElementById('mytube-home-style')) {
+      var style = document.createElement('style');
+      style.id = 'mytube-home-style';
+      style.textContent = HOME_CSS;
+      (document.head || root).appendChild(style);
+    }
+  }
+
   function tick() {
+    try { applyHomeLayout(); } catch (e) { console.error('MyTube applyHomeLayout failed', e); }
     try { applyFilter(); } catch (e) { console.error('MyTube applyFilter failed', e); }
     try { hideAds(); } catch (e) { console.error('MyTube hideAds failed', e); }
     try { skipVideoAd(); } catch (e) { console.error('MyTube skipVideoAd failed', e); }
@@ -856,6 +904,7 @@ object FeedScript {
 
   window.__mytubeApplyFilter = function() {
     readPreferences();
+    applyHomeLayout();
     applyFilter();
   };
 })();

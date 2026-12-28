@@ -41,6 +41,11 @@ class WebAppInterface(
     }
 
     @JavascriptInterface
+    fun getHomeLayout(): String {
+        return Prefs(context).homeLayout.id
+    }
+
+    @JavascriptInterface
     fun getPreferredVideoQuality(): String {
         return Prefs(context).videoQuality
     }

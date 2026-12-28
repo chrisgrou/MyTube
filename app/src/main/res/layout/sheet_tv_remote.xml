@@ -131,8 +131,8 @@
             <ImageButton
                 android:id="@+id/buttonRemoteRewind"
                 style="@style/Widget.MyTube.RoundButton"
-                android:layout_width="56dp"
-                android:layout_height="56dp"
+                android:layout_width="48dp"
+                android:layout_height="48dp"
                 android:background="?attr/selectableItemBackgroundBorderless"
                 android:contentDescription="@string/playback_action_rewind"
                 android:src="@drawable/ic_replay_10" />
@@ -181,8 +181,8 @@
             <ImageButton
                 android:id="@+id/buttonRemoteForward"
                 style="@style/Widget.MyTube.RoundButton"
-                android:layout_width="56dp"
-                android:layout_height="56dp"
+                android:layout_width="48dp"
+                android:layout_height="48dp"
                 android:background="?attr/selectableItemBackgroundBorderless"
                 android:contentDescription="@string/playback_action_forward"
                 android:src="@drawable/ic_forward_10" />

@@ -33,6 +33,10 @@ class Prefs(context: Context) {
         get() = sp.getString(KEY_VIDEO_QUALITY, VideoQuality.AUTO.id) ?: VideoQuality.AUTO.id
         set(value) = sp.edit().putString(KEY_VIDEO_QUALITY, value).apply()
 
+    var homeLayout: HomeLayout
+        get() = HomeLayout.fromId(sp.getString(KEY_HOME_LAYOUT, null))
+        set(value) = sp.edit().putString(KEY_HOME_LAYOUT, value.id).apply()
+
     /** Last volume (0f..1f) and mute state the user left a video at. */
     var videoVolume: Float
         get() = sp.getFloat(KEY_VIDEO_VOLUME, 1f)
@@ -103,6 +107,7 @@ class Prefs(context: Context) {
         private const val KEY_HIDE_IMAGE_POSTS = "hide_image_posts"
         private const val KEY_BLOCK_ADS = "block_ads"
         private const val KEY_START_EXPERIMENT = "start_experiment"
+        private const val KEY_HOME_LAYOUT = "home_layout"
         private const val KEY_VIDEO_QUALITY = "video_quality"
         private const val KEY_VIDEO_VOLUME = "video_volume"
         // "_2" drops what v1.13.1 stored: the start experiment muted videos by itself.
