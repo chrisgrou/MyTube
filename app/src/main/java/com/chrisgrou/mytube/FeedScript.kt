@@ -452,20 +452,26 @@ object FeedScript {
   }
 
   // ---------------------------------------------------------------------------
-  // Look of the home page: large cards or a compact list (HomeLayout.kt), and
-  // bigger category chips. Only on the home page, whose markup is the one that
-  // was checked; if YouTube changes it, this simply stops having an effect.
+  // Look of the home page, with large cards or a compact list (HomeLayout.kt),
+  // and of the page of a video. Only on those two, whose markup is what was
+  // checked; if YouTube changes it, this simply stops having an effect. The
+  // player and the header are left alone: forcing their size broke the video.
   // ---------------------------------------------------------------------------
   var HOME_ATTRIBUTE = 'data-mytube-home';
+  var WATCH_ATTRIBUTE = 'data-mytube-watch';
+  var CHIP = 'ytm-chip-cloud-chip-renderer';
+
+  function chipCss(page) {
+    return page + '.chip-bar-contents ' + CHIP + ' { padding: 4px 0; }' +
+      page + CHIP + ' .chip-container { height: 40px; padding: 0 16px; border-radius: 20px; font-size: 15px; }';
+  }
   var HOME_CSS = (function() {
-    var chip = 'ytm-chip-cloud-chip-renderer';
     var item = 'ytm-rich-item-renderer.rich-item-single-standard-column';
     var all = 'html[' + HOME_ATTRIBUTE + '] ';
     var cards = 'html[' + HOME_ATTRIBUTE + '="cards"] ' + item;
     var list = 'html[' + HOME_ATTRIBUTE + '="list"] ' + item;
     return [
-      all + '.chip-bar-contents ' + chip + ' { padding: 4px 0; }',
-      all + chip + ' .chip-container { height: 40px; padding: 0 16px; border-radius: 20px; font-size: 15px; }',
+      chipCss(all),
       all + item + ' { padding-left: 12px; padding-right: 12px; box-sizing: border-box; }',
       all + item + ' .ytLockupViewModelMetadata { margin-left: 0; margin-right: 0; }',
       all + item + ' yt-thumbnail-view-model { border-radius: 16px; overflow: hidden; }',
@@ -482,22 +488,59 @@ object FeedScript {
     ].join('\n');
   })();
 
-  function applyHomeLayout() {
+  // Portrait only: sideways, the player takes up the page.
+  var WATCH_CSS = (function() {
+    var all = 'html[' + WATCH_ATTRIBUTE + '] ';
+    var bar = all + '.ytCompactifyVideoActionBarViewModel';
+    var channel = bar + 'ChannelBarContainer ';
+    var related = all + 'ytm-single-column-watch-next-results-renderer lazy-list ytm-video-with-context-renderer ytm-media-item';
+    return '@media (orientation: portrait) {' + [
+      chipCss(all),
+      all + '.ytVideoMetadataViewModelTitle { font-size: 20px; line-height: 26px; }',
+      all + '.ytVideoMetadataViewModelTitle > span { white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }',
+      // The channel on a row of its own, above the buttons.
+      bar + 'Host { flex-wrap: wrap; height: auto; padding: 6px 16px 10px; row-gap: 10px; }',
+      bar + 'ChannelBarContainer { flex: 1 0 100%; min-width: 0; }',
+      channel + '.ytCompactChannelBarViewModelHost { flex: 1 1 0%; }',
+      channel + '.ytCompactChannelBarViewModelButtons { margin-left: 12px; }',
+      // YouTube only shows the picture here; the name and subscribers are in its label.
+      channel + '.ytChannelBarHeaderViewModelHostShowOnlyAvatar::after { content: attr(aria-label); flex: 1 1 0%; min-width: 0; margin-left: 4px; font-size: 15px; line-height: 20px; font-weight: 500; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }',
+      channel + '.ytSubscribeButtonViewModelContainer .ytSpecButtonShapeNextHost { height: 40px; border-radius: 20px; }',
+      bar + 'ActionButtons { flex: 1 0 100%; justify-content: flex-start; gap: 8px; }',
+      bar + 'ActionButton { flex: 1 1 auto; margin: 0; border-radius: 24px; background: rgba(128, 128, 128, 0.18); }',
+      // YouTube hides the buttons that don't fit, and has to be able to go on doing so.
+      bar + 'ActionButton.ytCompactifyVideoActionBarViewModelHidden { display: none; }',
+      all + '.ytVideoMetadataCarouselViewModelHost { border-radius: 20px; padding: 14px 16px; }',
+      related + ' { display: flex; margin: 0; padding: 8px 12px; }',
+      related + ' .media-item-thumbnail-container { flex: 0 0 42%; width: 42%; }',
+      related + ' .video-thumbnail-container-large { padding: 0 0 56.25%; border-radius: 12px; overflow: hidden; }',
+      related + ' .media-item-details { flex: 1 1 0%; margin: 0 0 0 12px; }',
+      related + ' .media-channel { display: none; }',
+      related + ' .media-item-info { margin-left: 0; }',
+      related + ' .media-item-metadata { margin-top: 0; }',
+      related + ' .media-item-headline { font-size: 15px; line-height: 20px; -webkit-line-clamp: 3; max-height: none; }'
+    ].join('\n') + '}';
+  })();
+
+  function setRootAttribute(name, value) {
     var root = document.documentElement;
-    var layout = location.pathname === '/' ? homeLayout : '';
-    if ((root.getAttribute(HOME_ATTRIBUTE) || '') !== layout) {
-      if (layout) root.setAttribute(HOME_ATTRIBUTE, layout); else root.removeAttribute(HOME_ATTRIBUTE);
-    }
-    if (layout && !document.getElementById('mytube-home-style')) {
+    if (root.getAttribute(name) === value) return;
+    if (value === null) root.removeAttribute(name); else root.setAttribute(name, value);
+  }
+
+  function applyPageStyle() {
+    setRootAttribute(HOME_ATTRIBUTE, location.pathname === '/' ? homeLayout : null);
+    setRootAttribute(WATCH_ATTRIBUTE, location.pathname === '/watch' ? '' : null);
+    if (!document.getElementById('mytube-page-style')) {
       var style = document.createElement('style');
-      style.id = 'mytube-home-style';
-      style.textContent = HOME_CSS;
-      (document.head || root).appendChild(style);
+      style.id = 'mytube-page-style';
+      style.textContent = HOME_CSS + WATCH_CSS;
+      (document.head || document.documentElement).appendChild(style);
     }
   }
 
   function tick() {
-    try { applyHomeLayout(); } catch (e) { console.error('MyTube applyHomeLayout failed', e); }
+    try { applyPageStyle(); } catch (e) { console.error('MyTube applyPageStyle failed', e); }
     try { applyFilter(); } catch (e) { console.error('MyTube applyFilter failed', e); }
     try { hideAds(); } catch (e) { console.error('MyTube hideAds failed', e); }
     try { skipVideoAd(); } catch (e) { console.error('MyTube skipVideoAd failed', e); }
@@ -904,7 +947,7 @@ object FeedScript {
 
   window.__mytubeApplyFilter = function() {
     readPreferences();
-    applyHomeLayout();
+    applyPageStyle();
     applyFilter();
   };
 })();

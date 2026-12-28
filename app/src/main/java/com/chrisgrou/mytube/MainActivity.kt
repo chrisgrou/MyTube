@@ -8,7 +8,6 @@ import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.graphics.Color
-import android.media.AudioManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -16,7 +15,6 @@ import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.provider.Settings
-import android.view.Gravity
 import android.view.InputDevice
 import android.view.KeyEvent
 import android.view.MotionEvent
@@ -35,7 +33,6 @@ import android.webkit.WebViewClient
 import android.widget.FrameLayout
 import android.widget.ImageButton
 import android.widget.ProgressBar
-import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
@@ -53,7 +50,6 @@ import com.chrisgrou.mytube.cast.TvPairingActivity
 import com.chrisgrou.mytube.cast.TvRemoteSheet
 import com.chrisgrou.mytube.cast.fetchTitleAndChannel
 import java.util.Locale
-import kotlin.math.roundToInt
 
 private const val HOME_URL = "https://m.youtube.com/"
 /** Path of YouTube's own Settings page (confirmed from a captured page snapshot). */
@@ -85,26 +81,6 @@ class MainActivity : AppCompatActivity() {
     private var keepPagePausedUntil = 0L
 
     private var keyboardOpen = false
-
-    /**
-     * Stream volume is coarse (typically 0..15), so a small drag would round to
-     * no change at all and feel stuck. Volume is accumulated as a float across a
-     * gesture and only rounded when handed to AudioManager.
-     */
-    private var pendingVolume: Float? = null
-
-    /**
-     * Brightness used to read its running value back from window.attributes
-     * each call instead of tracking it locally like pendingVolume — that
-     * meant it trusted whatever the Window reported mid-gesture, right after
-     * a rotation's own relayout, where attributes can be transiently stale.
-     * Reported bug: the gesture only ever increased brightness, or on a
-     * second drag reverted to the value it started from. Tracking it the
-     * same way as pendingVolume (never reading the value back, always
-     * trusting our own running total) sidesteps that regardless of the
-     * precise cause.
-     */
-    private var pendingBrightness: Float? = null
 
     /**
      * Shape of the most recently played video, reported from the page. Decides
@@ -477,29 +453,8 @@ class MainActivity : AppCompatActivity() {
             )
         }
 
-        val indicator = TextView(this).apply {
-            setBackgroundColor(0xCC000000.toInt())
-            setTextColor(Color.WHITE)
-            textSize = 16f
-            setPadding(48, 28, 48, 28)
-            visibility = View.GONE
-        }
-        container.addView(
-            indicator,
-            FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT,
-                Gravity.CENTER
-            )
-        )
-
-        container.onVerticalDrag = { onLeftHalf, delta ->
-            handleFullscreenDrag(onLeftHalf, delta, container.height, indicator)
-        }
-        container.onDragEnd = {
-            pendingVolume = null
-            pendingBrightness = null
-            indicator.visibility = View.GONE
+        FullscreenControls(container, window, ::pageInfo) { position ->
+            controlPage(PlaybackCommand.SEEK_TO, position)
         }
 
         fullscreenContainer = container
@@ -578,8 +533,6 @@ class MainActivity : AppCompatActivity() {
         val decor = window.decorView as FrameLayout
         fullscreenContainer?.let { decor.removeView(it) }
         fullscreenContainer = null
-        pendingVolume = null
-        pendingBrightness = null
         webView.visibility = View.VISIBLE
 
         WindowInsetsControllerCompat(window, window.decorView)
@@ -593,49 +546,6 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun handleFullscreenDrag(
-        onLeftHalf: Boolean,
-        deltaPixels: Float,
-        containerHeight: Int,
-        indicator: TextView,
-    ) {
-        if (containerHeight <= 0) return
-        // Dragging across ~70% of the screen covers the full range; up increases.
-        val fraction = -deltaPixels / (containerHeight * 0.7f)
-
-        if (onLeftHalf) {
-            val current = pendingBrightness ?: run {
-                val attributes = window.attributes
-                if (attributes.screenBrightness >= 0f) attributes.screenBrightness else systemBrightness()
-            }
-            val next = (current + fraction).coerceIn(0.01f, 1f)
-            pendingBrightness = next
-            window.attributes = window.attributes.apply { screenBrightness = next }
-            showIndicator(indicator, getString(R.string.brightness_indicator, (next * 100).roundToInt()))
-        } else {
-            val audioManager = getSystemService(AUDIO_SERVICE) as AudioManager
-            val max = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
-            val current = pendingVolume
-                ?: audioManager.getStreamVolume(AudioManager.STREAM_MUSIC).toFloat()
-            val next = (current + fraction * max).coerceIn(0f, max.toFloat())
-            pendingVolume = next
-            // Flag 0: no system volume UI, we show our own indicator instead.
-            audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, next.roundToInt(), 0)
-            showIndicator(indicator, getString(R.string.volume_indicator, (next / max * 100).roundToInt()))
-        }
-    }
-
-    private fun showIndicator(indicator: TextView, text: String) {
-        indicator.text = text
-        indicator.visibility = View.VISIBLE
-    }
-
-    /** The device's current brightness (0..1), used as the starting point for a drag. */
-    private fun systemBrightness(): Float = try {
-        Settings.System.getInt(contentResolver, Settings.System.SCREEN_BRIGHTNESS) / 255f
-    } catch (e: Settings.SettingNotFoundException) {
-        0.5f
-    }
 
     private fun keepScreenOn(keepOn: Boolean) {
         if (keepOn) {

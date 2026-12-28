@@ -39,8 +39,9 @@
     <string name="install_permission_needed">Χρειάζεται άδεια εγκατάστασης</string>
     <string name="update_check_failed">Ο έλεγχος απέτυχε</string>
 
-    <string name="brightness_indicator">Φωτεινότητα %1$d%%</string>
-    <string name="volume_indicator">Ένταση %1$d%%</string>
+
+    <!-- How far, then where to and out of how much. -->
+    <string name="seek_indicator">%1$s\n%2$s / %3$s</string>
 
     <string name="playback_notification_channel">Αναπαραγωγή</string>
     <string name="playback_action_play">Play</string>
