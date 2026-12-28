@@ -547,9 +547,9 @@ object FeedScript {
       // The creator's heart falls under the buttons in YouTube's own layout, and leaves a gap.
       'html ytm-creator-heart-renderer { align-self: center; }',
       'html .YtmCreatorHeartRendererHeartWrapper { display: flex; height: 16px; }',
-      // Over a Short they cover all of it, instead of leaving a strip of dark video.
-      SHORT_COMMENTS + ' { top: var(--mytube-comments-top, 0px) !important; ' +
-        'height: calc(100% - var(--mytube-comments-top, 0px)) !important; transition: top 0.2s ease-out, height 0.2s ease-out; }',
+      // Over a Short they open where YouTube puts them, and can be dragged to the top.
+      SHORT_COMMENTS + ' { top: var(--mytube-comments-top, 30%) !important; ' +
+        'height: calc(100% - var(--mytube-comments-top, 30%)) !important; transition: top 0.2s ease-out, height 0.2s ease-out; }',
       SHORT_COMMENTS + '[data-mytube-dragging] { transition: none; }',
       SHORT_COMMENTS + ' :is(' + COMMENTS_HANDLE + ') { touch-action: none; }',
       flat + ' { padding: 10px 12px; }',
@@ -694,14 +694,14 @@ object FeedScript {
     setIfChanged(list, THREADED_ATTRIBUTE, threadedReplies ? '' : null);
   }
 
-  // Dragged down by their header, the comments of a Short first stop where YouTube
-  // opens them, with the video above. From there YouTube's own drag closes them,
-  // and one upwards opens them all the way again.
+  // The comments of a Short open where YouTube puts them, with the video above.
+  // Dragged up by their header they cover all of it, and dragged down from there
+  // they first stop where they were. From there YouTube's own drag closes them.
   var COMMENTS_HALF = '30%';
   var commentsDrag = null;
 
   function commentsTop(panel) {
-    return panel.style.getPropertyValue('--mytube-comments-top');
+    return panel.style.getPropertyValue('--mytube-comments-top') || COMMENTS_HALF;
   }
 
   window.addEventListener('touchstart', function(e) {
