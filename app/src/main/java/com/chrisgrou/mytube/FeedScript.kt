@@ -524,6 +524,7 @@ object FeedScript {
 
   var THREADED_ATTRIBUTE = 'data-mytube-threaded';
   var DEPTH_ATTRIBUTE = 'data-mytube-depth';
+  var COMMENTS_HANDLE = '.engagement-panel-section-list-header-wrapper, .engagement-panel-section-list-header, .engagement-panel-drag-container, .engagement-panel-drag-line';
   var SHORT_COMMENTS = 'body.page-shorts[engagement-panel-open] ytm-engagement-panel.is-shorts-style:has(ytm-comments-header-renderer)';
 
   // Comments, wherever they open. The name stands out and is next to its date, with
@@ -547,7 +548,10 @@ object FeedScript {
       'html ytm-creator-heart-renderer { align-self: center; }',
       'html .YtmCreatorHeartRendererHeartWrapper { display: flex; height: 16px; }',
       // Over a Short they cover all of it, instead of leaving a strip of dark video.
-      SHORT_COMMENTS + ' { top: 0 !important; height: 100% !important; }',
+      SHORT_COMMENTS + ' { top: var(--mytube-comments-top, 0px) !important; ' +
+        'height: calc(100% - var(--mytube-comments-top, 0px)) !important; transition: top 0.2s ease-out, height 0.2s ease-out; }',
+      SHORT_COMMENTS + '[data-mytube-dragging] { transition: none; }',
+      SHORT_COMMENTS + ' :is(' + COMMENTS_HANDLE + ') { touch-action: none; }',
       flat + ' { padding: 10px 12px; }',
       flat + ' .comment-icon { width: 40px; height: 40px; }',
       flat + ' ytm-comment-replies-renderer { margin: 0 0 0 48px; }',
@@ -690,10 +694,64 @@ object FeedScript {
     setIfChanged(list, THREADED_ATTRIBUTE, threadedReplies ? '' : null);
   }
 
+  // Dragged down by their header, the comments of a Short first stop where YouTube
+  // opens them, with the video above. From there YouTube's own drag closes them,
+  // and one upwards opens them all the way again.
+  var COMMENTS_HALF = '30%';
+  var commentsDrag = null;
+
+  function commentsTop(panel) {
+    return panel.style.getPropertyValue('--mytube-comments-top');
+  }
+
+  window.addEventListener('touchstart', function(e) {
+    commentsDrag = null;
+    var handle = e.touches.length === 1 && e.target.closest && e.target.closest(COMMENTS_HANDLE);
+    var panel = handle && handle.closest(SHORT_COMMENTS);
+    if (!panel) return;
+    commentsDrag = {
+      panel: panel, y: e.touches[0].clientY, top: panel.getBoundingClientRect().top,
+      wasHalf: commentsTop(panel) === COMMENTS_HALF, moved: 0, ours: null
+    };
+  }, { capture: true, passive: true });
+
+  window.addEventListener('touchmove', function(e) {
+    var drag = commentsDrag;
+    if (!drag) return;
+    drag.moved = e.touches[0].clientY - drag.y;
+    if (drag.ours === null) {
+      if (Math.abs(drag.moved) < 6) {
+        e.stopImmediatePropagation();
+        return;
+      }
+      drag.ours = !drag.wasHalf || drag.moved < 0;
+      if (drag.ours) drag.panel.setAttribute('data-mytube-dragging', '');
+    }
+    if (!drag.ours) return;
+    // YouTube would close them, however little they were dragged from the top.
+    e.stopImmediatePropagation();
+    drag.panel.style.setProperty('--mytube-comments-top', Math.max(0, drag.top + drag.moved) + 'px');
+  }, { capture: true, passive: true });
+
+  function endCommentsDrag(e) {
+    var drag = commentsDrag;
+    commentsDrag = null;
+    if (!drag || !drag.ours) return;
+    e.stopImmediatePropagation();
+    drag.panel.removeAttribute('data-mytube-dragging');
+    var half = drag.wasHalf ? drag.moved > -40 : drag.moved > 40;
+    if (e.type === 'touchcancel') half = drag.wasHalf;
+    drag.panel.style.setProperty('--mytube-comments-top', half ? COMMENTS_HALF : '0px');
+    reportCommentsCoverPage();
+  }
+  window.addEventListener('touchend', endCommentsDrag, { capture: true, passive: true });
+  window.addEventListener('touchcancel', endCommentsDrag, { capture: true, passive: true });
+
   // The Cast button is the app's, so it would be on top of the comments.
   var commentsCoverPage = false;
   function reportCommentsCoverPage() {
-    var cover = !!document.querySelector(SHORT_COMMENTS);
+    var panel = document.querySelector(SHORT_COMMENTS);
+    var cover = !!panel && commentsTop(panel) !== COMMENTS_HALF;
     if (cover === commentsCoverPage) return;
     commentsCoverPage = cover;
     try { window.MyTubeNative.setCommentsCoverPage(cover); } catch (e) {}
