@@ -1,7 +1,6 @@
 package com.chrisgrou.mytube
 
 import android.Manifest
-import android.annotation.SuppressLint
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.content.pm.ActivityInfo
@@ -25,11 +24,9 @@ import android.view.WindowManager
 import android.util.Log
 import android.view.inputmethod.InputMethodManager
 import android.webkit.ConsoleMessage
-import android.webkit.CookieManager
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
-import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.FrameLayout
@@ -45,8 +42,6 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.Lifecycle
 import androidx.swiperefreshlayout.widget.SwipeRefreshLayout
-import androidx.webkit.WebViewCompat
-import androidx.webkit.WebViewFeature
 import com.chrisgrou.mytube.cast.TvCast
 import com.chrisgrou.mytube.cast.TvPairingActivity
 import com.chrisgrou.mytube.cast.TvRemoteSheet
@@ -59,10 +54,6 @@ const val SETTINGS_PAGE_PATH = "/select_site"
 
 /** On the intent that opens a page from the app's own settings, to go back to them from it. */
 const val EXTRA_FROM_APP_SETTINGS = "fromAppSettings"
-private const val DESKTOP_LIKE_MOBILE_UA =
-    "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) " +
-        "Chrome/126.0.0.0 Mobile Safari/537.36"
-
 class MainActivity : AppCompatActivity() {
 
     private lateinit var webView: PlayerWebView
@@ -92,6 +83,10 @@ class MainActivity : AppCompatActivity() {
     private var keyboardOpen = false
     private var commentsCoverPage = false
     private var shortPanelOpen = false
+
+    /** Open over the page, while looking at the channel of someone who commented. */
+    private var channelPage: ChannelPage? = null
+    private var resumeAfterChannel = false
 
     /**
      * Shape of the most recently played video, reported from the page. Decides
@@ -132,7 +127,6 @@ class MainActivity : AppCompatActivity() {
             if (result.resultCode == RESULT_OK) onCastButtonPressed()
         }
 
-    @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
@@ -183,22 +177,7 @@ class MainActivity : AppCompatActivity() {
         }
         ViewCompat.requestApplyInsets(rootContainer)
 
-        val settings: WebSettings = webView.settings
-        settings.javaScriptEnabled = true
-        settings.domStorageEnabled = true
-        settings.databaseEnabled = true
-        settings.mediaPlaybackRequiresUserGesture = false
-        settings.userAgentString = DESKTOP_LIKE_MOBILE_UA
-        settings.setSupportZoom(false)
-        settings.builtInZoomControls = false
-        settings.loadWithOverviewMode = true
-        settings.useWideViewPort = true
-
-        val cookieManager = CookieManager.getInstance()
-        cookieManager.setAcceptCookie(true)
-        cookieManager.setAcceptThirdPartyCookies(webView, true)
-
-        webView.addJavascriptInterface(
+        webView.setUpForYouTube(
             WebAppInterface(
                 context = this,
                 onSetPullToRefreshAllowed = { allowed -> swipeRefresh.isEnabled = allowed },
@@ -211,21 +190,12 @@ class MainActivity : AppCompatActivity() {
                 },
                 onPlaybackChanged = ::onPageReport,
                 onVideoAspectChanged = { isPortrait -> lastVideoIsPortrait = isPortrait },
-            ),
-            "MyTubeNative"
+                onOpenChannel = ::openChannel,
+            )
         )
 
         PlaybackControl.send = { command, value ->
             if (tvCast.info != null) tvCast.control(command, value) else controlPage(command, value)
-        }
-
-        // The primary injection path: runs before any of the page's own scripts,
-        // for every navigation including SPA soft-navigations — far more reliable
-        // than waiting for onPageFinished and calling evaluateJavascript reactively
-        // (which onPageFinished below still does too, as a fallback for older
-        // WebView versions where this feature isn't supported).
-        if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
-            WebViewCompat.addDocumentStartJavaScript(webView, FeedScript.SCRIPT, setOf("*"))
         }
 
         adBlockEnabled = Prefs(this).blockAds
@@ -241,28 +211,7 @@ class MainActivity : AppCompatActivity() {
                 return null
             }
 
-            override fun shouldOverrideUrlLoading(view: WebView, url: String): Boolean {
-                if (url.startsWith("http://") || url.startsWith("https://")) {
-                    val host = Uri.parse(url).host?.lowercase(Locale.ROOT) ?: ""
-                    val isInternal = INTERNAL_LINK_HOST_SUFFIXES.any { host == it || host.endsWith(".$it") }
-                    if (isInternal) return false
-                    // An external link tapped inside the page (a video description,
-                    // a community post, a comment, ...) — open it in the user's own
-                    // browser instead of loading it inside this WebView.
-                    return try {
-                        startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
-                        true
-                    } catch (e: ActivityNotFoundException) {
-                        false
-                    }
-                }
-                return try {
-                    startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
-                    true
-                } catch (e: ActivityNotFoundException) {
-                    true
-                }
-            }
+            override fun shouldOverrideUrlLoading(view: WebView, url: String): Boolean = openOutside(url)
 
             override fun onPageStarted(view: WebView, url: String?, favicon: Bitmap?) {
                 super.onPageStarted(view, url, favicon)
@@ -289,8 +238,7 @@ class MainActivity : AppCompatActivity() {
 
         webView.webChromeClient = object : WebChromeClient() {
             override fun onProgressChanged(view: WebView, newProgress: Int) {
-                progressBar.progress = newProgress
-                progressBar.visibility = if (newProgress in 1..99) View.VISIBLE else View.GONE
+                if (channelPage == null) showProgress(newProgress)
             }
 
             override fun onShowCustomView(view: View, callback: CustomViewCallback) {
@@ -323,6 +271,78 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    /** Whether [url] isn't for the app to show, and was opened in the user's browser or another app. */
+    private fun openOutside(url: String): Boolean {
+        val isWeb = url.startsWith("http://") || url.startsWith("https://")
+        if (isWeb) {
+            val host = Uri.parse(url).host?.lowercase(Locale.ROOT) ?: ""
+            if (INTERNAL_LINK_HOST_SUFFIXES.any { host == it || host.endsWith(".$it") }) return false
+        }
+        return try {
+            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+            true
+        } catch (e: ActivityNotFoundException) {
+            !isWeb
+        }
+    }
+
+    /** Called from the page's thread; false for the page to open it by itself. */
+    private fun openChannel(url: String): Boolean {
+        if (!ChannelPage.isChannel(url)) return false
+        runOnUiThread { showChannel(url) }
+        return true
+    }
+
+    private fun showChannel(url: String) {
+        if (channelPage != null) return
+        // A video goes on, as with its comments open, but a Short would play over and over.
+        resumeAfterChannel = isOnShort() && pageInfo.playing
+        if (resumeAfterChannel) controlPage("pause")
+        channelPage = ChannelPage(
+            container = findViewById(R.id.rootContainer),
+            above = swipeRefresh,
+            background = getColor(if (isDarkTheme()) R.color.page_dark else R.color.white),
+            bridge = WebAppInterface(
+                context = this,
+                onSetPullToRefreshAllowed = {},
+                onLeaveYouTubeSettings = { false },
+                onShowKeyboard = {},
+                onShortPanelOpen = {},
+                onCommentsCoverPage = {},
+                onPlaybackChanged = {},
+                onVideoAspectChanged = {},
+                onOpenChannel = { false },
+            ),
+            isAdBlockEnabled = { adBlockEnabled },
+            onProgress = ::showProgress,
+            openOutside = ::openOutside,
+            onLeave = { next ->
+                closeChannel(resume = false)
+                webView.loadUrl(next)
+            },
+        ).also { it.open(url) }
+        updateNativeButtons()
+    }
+
+    private fun closeChannel(resume: Boolean = true) {
+        val page = channelPage ?: return
+        channelPage = null
+        page.close(animate = resume)
+        webView.requestFocus()
+        if (resume && resumeAfterChannel) controlPage("play")
+        updateNativeButtons()
+    }
+
+    private fun showProgress(progress: Int) {
+        progressBar.progress = progress
+        progressBar.visibility = if (progress in 1..99) View.VISIBLE else View.GONE
+    }
+
+    private fun isOnShort() = webView.url?.let { Uri.parse(it).path }?.startsWith("/shorts/") == true
+
+    private fun isDarkTheme() =
+        resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
+
     /**
      * Handles a YouTube link tapped in another app while MyTube is already
      * running (launchMode singleTask reuses this instance instead of creating a
@@ -331,7 +351,10 @@ class MainActivity : AppCompatActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        youTubeUrlFrom(intent)?.let { webView.loadUrl(it) }
+        youTubeUrlFrom(intent)?.let {
+            closeChannel(resume = false)
+            webView.loadUrl(it)
+        }
     }
 
     /** The YouTube link that was tapped in another app, or shared from it. */
@@ -362,13 +385,12 @@ class MainActivity : AppCompatActivity() {
         buttonSettings.visibility =
             if (isOnYouTubeSettings()) View.VISIBLE else View.GONE
 
-        val showCast = videoIdOnPage() != null && !keyboardOpen && !autoLandscapeActive && !commentsCoverPage
+        val showCast = videoIdOnPage() != null && !keyboardOpen && !autoLandscapeActive && !commentsCoverPage &&
+            channelPage == null
         buttonCast.visibility = if (showCast) View.VISIBLE else View.GONE
         buttonCast.setImageResource(if (tvCast.info != null) R.drawable.ic_cast_connected else R.drawable.ic_cast)
         // Like YouTube's: white over a Short, otherwise by the theme.
-        val dark = resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
-        val onShort = webView.url?.let { Uri.parse(it).path }?.startsWith("/shorts/") == true
-        buttonCast.setColorFilter(getColor(if (dark || onShort) R.color.white else R.color.black))
+        buttonCast.setColorFilter(getColor(if (isDarkTheme() || isOnShort()) R.color.white else R.color.black))
     }
 
     private fun isOnYouTubeSettings() = webView.url?.let { Uri.parse(it).path } == SETTINGS_PAGE_PATH
@@ -789,6 +811,7 @@ class MainActivity : AppCompatActivity() {
         if (isLandscape()) {
             rotatedAt = SystemClock.uptimeMillis()
             rotationTaps = 0
+            if (channelPage != null) return
             if (isOnVideoPage() && lastVideoIsPortrait != true) showRotationCover()
             handler.postDelayed(rotationFullscreenRunnable, ROTATION_POLL_MS)
         } else {
@@ -807,7 +830,7 @@ class MainActivity : AppCompatActivity() {
      * sideways and a video that's still loading has no dimensions yet.
      */
     private fun attemptFullscreenAfterRotation() {
-        if (customView != null || !isLandscape()) return
+        if (customView != null || channelPage != null || !isLandscape()) return
         val elapsed = SystemClock.uptimeMillis() - rotatedAt
         val outOfTaps = rotationTaps == ROTATION_MAX_TAPS
         if (outOfTaps || elapsed >= ROTATION_FALLBACK_MS) {
@@ -929,6 +952,10 @@ class MainActivity : AppCompatActivity() {
         if (keyCode == KeyEvent.KEYCODE_BACK) {
             // Back out of fullscreen first, rather than out of the app.
             if (leaveFullscreenIfActive()) return true
+            channelPage?.let {
+                if (!it.goBack()) closeChannel()
+                return true
+            }
             if (isOnYouTubeSettings() && returnToAppSettings()) return true
             if (shortPanelOpen) {
                 webView.evaluateJavascript("!!window.__mytubeBack && window.__mytubeBack()") { closed ->
@@ -958,6 +985,7 @@ class MainActivity : AppCompatActivity() {
         tvCast.disconnect()
         stopPlaybackService()
         PlaybackControl.send = null
+        channelPage?.close(animate = false)
         (webView.parent as? ViewGroup)?.removeView(webView)
         webView.destroy()
         super.onDestroy()

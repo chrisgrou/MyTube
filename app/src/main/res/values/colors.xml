@@ -11,4 +11,6 @@
     <color name="text_error">#FFFF8A8A</color>
     <color name="ripple">#33FFFFFF</color>
     <color name="ripple_dark">#33000000</color>
+    <!-- YouTube's own dark background. -->
+    <color name="page_dark">#FF0F0F0F</color>
 </resources>

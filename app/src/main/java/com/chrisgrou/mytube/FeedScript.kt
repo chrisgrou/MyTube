@@ -678,9 +678,12 @@ object FeedScript {
         // Only the picture leads to the channel; the name is part of the comment.
         var channel = target.closest('ytm-comment-renderer').querySelector('a.YtmCommentRendererIconContainer');
         if (channel) {
-          channel.click();
+          if (!openChannelOver(channel)) channel.click();
           taken = true;
         }
+      } else {
+        var link = target.closest('ytm-comment-renderer a[href]');
+        taken = !!link && openChannelOver(link);
       }
       if (!taken && target.closest('ytm-comment-renderer')) commentPressed = target.closest('ytm-comment-renderer');
       if (target.closest('.YtmCommentSimpleboxRendererHost')) commentPressed = null;
@@ -689,6 +692,12 @@ object FeedScript {
     event.preventDefault();
     event.stopImmediatePropagation();
   }, true);
+
+  // Over this page, which stays as it is with its comments. See ChannelPage.kt.
+  function openChannelOver(link) {
+    if (!onShortsPage() && location.pathname !== '/watch') return false;
+    try { return window.MyTubeNative.openChannel(link.href) === true; } catch (e) { return false; }
+  }
 
   function setRootAttribute(name, value) {
     setIfChanged(document.documentElement, name, value);

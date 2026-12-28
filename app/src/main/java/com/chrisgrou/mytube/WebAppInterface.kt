@@ -25,6 +25,7 @@ class WebAppInterface(
     private val onShortPanelOpen: (Boolean) -> Unit,
     private val onPlaybackChanged: (PlaybackInfo) -> Unit,
     private val onVideoAspectChanged: (isPortrait: Boolean) -> Unit,
+    private val onOpenChannel: (url: String) -> Boolean,
 ) {
 
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -78,6 +79,10 @@ class WebAppInterface(
     fun showKeyboard() {
         mainHandler.post { onShowKeyboard() }
     }
+
+    /** From a comment; false if the page is to open it by itself. */
+    @JavascriptInterface
+    fun openChannel(url: String): Boolean = onOpenChannel(url)
 
     /** Comments or description over a Short, which back closes first. */
     @JavascriptInterface
