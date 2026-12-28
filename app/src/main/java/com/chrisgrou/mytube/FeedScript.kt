@@ -397,18 +397,20 @@ object FeedScript {
       var volume = window.MyTubeNative.getPreferredVolume();
       var muted = window.MyTubeNative.isPreferredMuted();
       if (typeof volume === 'number' && volume >= 0 && volume <= 1) videoEl.volume = volume;
-      videoEl.muted = !!muted;
+      // Shorts have no button to turn the sound back on.
+      videoEl.muted = !!muted && !onShortsPage();
       videoEl.setAttribute('data-mytube-volume-applied', '1');
     } catch (e) {}
   }
 
   // Not when it's the page that changed it: a video that starts muted by itself
-  // would otherwise leave all the next ones muted too.
+  // would otherwise leave all the next ones muted too. So only a press on the player
+  // counts, and never on Shorts, where YouTube mutes videos while one is swiped away.
   var USER_CHANGE_WITHIN_MS = 1000;
   var lastLoadAt = 0;
   var lastTouchAt = 0;
   window.addEventListener('pointerdown', function(e) {
-    if (e.isTrusted) lastTouchAt = Date.now();
+    if (e.isTrusted && e.target.closest && e.target.closest('.player-container')) lastTouchAt = Date.now();
   }, true);
   document.addEventListener('loadstart', function(e) {
     lastLoadAt = Date.now();
@@ -416,7 +418,7 @@ object FeedScript {
   }, true);
 
   function savePreferredVolume(videoEl) {
-    if (!isBeingWatched(videoEl)) return;
+    if (!isBeingWatched(videoEl) || onShortsPage()) return;
     if (lastTouchAt < lastLoadAt || Date.now() - lastTouchAt > USER_CHANGE_WITHIN_MS) return;
     try { window.MyTubeNative.setPreferredVolume(videoEl.volume, videoEl.muted); } catch (e) {}
   }
@@ -525,7 +527,12 @@ object FeedScript {
   var THREADED_ATTRIBUTE = 'data-mytube-threaded';
   var DEPTH_ATTRIBUTE = 'data-mytube-depth';
   var COMMENTS_HANDLE = '.engagement-panel-section-list-header-wrapper, .engagement-panel-section-list-header, .engagement-panel-drag-container, .engagement-panel-drag-line';
-  var SHORT_COMMENTS = 'body.page-shorts[engagement-panel-open] ytm-engagement-panel.is-shorts-style:has(ytm-comments-header-renderer)';
+  var COMMENTS_LIST = '.engagement-panel-content-wrapper';
+  // The panel opens empty, and gets its comments a moment later. Until then only the
+  // button that was pressed tells them from the description.
+  var COMMENTS_PRESSED = 'html[data-mytube-comments-pressed]';
+  var SHORT_COMMENTS = 'body.page-shorts[engagement-panel-open] ytm-engagement-panel.is-shorts-style:is(' +
+    COMMENTS_PRESSED + ' *, :has(ytm-comments-header-renderer))';
 
   // Comments, wherever they open. The name stands out and is next to its date, with
   // the text clear of it; a press on the name is handled further down.
@@ -547,11 +554,15 @@ object FeedScript {
       // The creator's heart falls under the buttons in YouTube's own layout, and leaves a gap.
       'html ytm-creator-heart-renderer { align-self: center; }',
       'html .YtmCreatorHeartRendererHeartWrapper { display: flex; height: 16px; }',
-      // Over a Short they open where YouTube puts them, and can be dragged to the top.
-      SHORT_COMMENTS + ' { top: var(--mytube-comments-top, 30%) !important; ' +
-        'height: calc(100% - var(--mytube-comments-top, 30%)) !important; transition: top 0.2s ease-out, height 0.2s ease-out; }',
+      // Over a Short they cover all of it, and come up from the bottom in one go.
+      SHORT_COMMENTS + ' { top: var(--mytube-comments-top, 0px) !important; ' +
+        'height: calc(100% - var(--mytube-comments-top, 0px)) !important; transition: top 0.2s ease-out, height 0.2s ease-out; }',
       SHORT_COMMENTS + '[data-mytube-dragging] { transition: none; }',
+      '@keyframes mytube-comments-up { from { transform: translateY(100%); } }',
+      COMMENTS_PRESSED + ' body.page-shorts ytm-engagement-panel.is-shorts-style { animation: mytube-comments-up 0.25s ease-out; }',
       SHORT_COMMENTS + ' :is(' + COMMENTS_HANDLE + ') { touch-action: none; }',
+      // At the top of the list a finger going down isn't scrolling, so its moves come to us.
+      SHORT_COMMENTS + ' ' + COMMENTS_LIST + ':not([data-mytube-scrolled]) { touch-action: pan-down; }',
       flat + ' { padding: 10px 12px; }',
       flat + ' .comment-icon { width: 40px; height: 40px; }',
       flat + ' ytm-comment-replies-renderer { margin: 0 0 0 48px; }',
@@ -694,24 +705,45 @@ object FeedScript {
     setIfChanged(list, THREADED_ATTRIBUTE, threadedReplies ? '' : null);
   }
 
-  // The comments of a Short open where YouTube puts them, with the video above.
-  // Dragged up by their header they cover all of it, and dragged down from there
-  // they first stop where they were. From there YouTube's own drag closes them.
+  // The comments of a Short open over all of it. Dragged down by their header they
+  // first stop where YouTube would open them, with the video above, and then close;
+  // one long drag closes them at once. So does a long one on the list, when it's at
+  // its top and there is nothing to scroll.
   var COMMENTS_HALF = '30%';
+  var LONG_DRAG = 0.25;
   var commentsDrag = null;
 
   function commentsTop(panel) {
-    return panel.style.getPropertyValue('--mytube-comments-top') || COMMENTS_HALF;
+    return panel.style.getPropertyValue('--mytube-comments-top') || '0px';
   }
+
+  function setCommentsTop(panel, top) {
+    panel.style.setProperty('--mytube-comments-top', top);
+  }
+
+  window.addEventListener('click', function(e) {
+    if (!e.target.closest || e.target.closest('ytm-engagement-panel')) return;
+    var button = e.target.closest('reel-action-bar-view-model > button-view-model');
+    // Likes have an element of their own, so comments are the first plain button.
+    var pressed = !!button && button === button.parentElement.querySelector(':scope > button-view-model');
+    document.documentElement.toggleAttribute('data-mytube-comments-pressed', pressed);
+  }, true);
+
+  document.addEventListener('scroll', function(e) {
+    var list = e.target;
+    if (list.matches && list.matches(COMMENTS_LIST)) list.toggleAttribute('data-mytube-scrolled', list.scrollTop > 0);
+  }, { capture: true, passive: true });
 
   window.addEventListener('touchstart', function(e) {
     commentsDrag = null;
-    var handle = e.touches.length === 1 && e.target.closest && e.target.closest(COMMENTS_HANDLE);
-    var panel = handle && handle.closest(SHORT_COMMENTS);
+    var panel = e.touches.length === 1 && e.target.closest && e.target.closest(SHORT_COMMENTS);
     if (!panel) return;
+    var byHeader = !!e.target.closest(COMMENTS_HANDLE);
+    var list = e.target.closest(COMMENTS_LIST);
+    if (!byHeader && (!list || list.scrollTop > 0 || e.target === document.activeElement)) return;
     commentsDrag = {
-      panel: panel, y: e.touches[0].clientY, top: panel.getBoundingClientRect().top,
-      wasHalf: commentsTop(panel) === COMMENTS_HALF, moved: 0, ours: null
+      panel: panel, byHeader: byHeader, x: e.touches[0].clientX, y: e.touches[0].clientY,
+      top: panel.getBoundingClientRect().top, from: commentsTop(panel), moved: 0, started: false
     };
   }, { capture: true, passive: true });
 
@@ -719,29 +751,51 @@ object FeedScript {
     var drag = commentsDrag;
     if (!drag) return;
     drag.moved = e.touches[0].clientY - drag.y;
-    if (drag.ours === null) {
-      if (Math.abs(drag.moved) < 6) {
-        e.stopImmediatePropagation();
+    if (!drag.started) {
+      var sideways = Math.abs(e.touches[0].clientX - drag.x);
+      if (!drag.byHeader && (drag.moved < 0 || sideways > Math.max(8, drag.moved))) {
+        commentsDrag = null;
         return;
       }
-      drag.ours = !drag.wasHalf || drag.moved < 0;
-      if (drag.ours) drag.panel.setAttribute('data-mytube-dragging', '');
+      if (Math.abs(drag.moved) < 8) {
+        if (drag.byHeader) e.stopImmediatePropagation();
+        return;
+      }
+      drag.started = true;
+      drag.panel.setAttribute('data-mytube-dragging', '');
     }
-    if (!drag.ours) return;
-    // YouTube would close them, however little they were dragged from the top.
+    // YouTube would close them, however little they were dragged.
     e.stopImmediatePropagation();
-    drag.panel.style.setProperty('--mytube-comments-top', Math.max(0, drag.top + drag.moved) + 'px');
+    setCommentsTop(drag.panel, Math.max(0, drag.top + drag.moved) + 'px');
   }, { capture: true, passive: true });
+
+  function closeComments(panel) {
+    setCommentsTop(panel, '100%');
+    setTimeout(function() {
+      var button = panel.querySelector('.close-button button');
+      if (button) button.click();
+    }, 200);
+  }
 
   function endCommentsDrag(e) {
     var drag = commentsDrag;
     commentsDrag = null;
-    if (!drag || !drag.ours) return;
+    if (!drag || !drag.started) return;
     e.stopImmediatePropagation();
     drag.panel.removeAttribute('data-mytube-dragging');
-    var half = drag.wasHalf ? drag.moved > -40 : drag.moved > 40;
-    if (e.type === 'touchcancel') half = drag.wasHalf;
-    drag.panel.style.setProperty('--mytube-comments-top', half ? COMMENTS_HALF : '0px');
+    var isLong = drag.moved > window.innerHeight * LONG_DRAG;
+    var half = drag.from === COMMENTS_HALF;
+    if (e.type === 'touchcancel') {
+      setCommentsTop(drag.panel, drag.from);
+    } else if (isLong || (drag.byHeader && half && drag.moved > 40)) {
+      closeComments(drag.panel);
+    } else if (drag.byHeader && !half && drag.moved > 40) {
+      setCommentsTop(drag.panel, COMMENTS_HALF);
+    } else if (drag.byHeader && half && drag.moved < -40) {
+      setCommentsTop(drag.panel, '0px');
+    } else {
+      setCommentsTop(drag.panel, drag.from);
+    }
     reportCommentsCoverPage();
   }
   window.addEventListener('touchend', endCommentsDrag, { capture: true, passive: true });
