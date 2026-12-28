@@ -21,6 +21,7 @@ class WebAppInterface(
     private val onSetPullToRefreshAllowed: (Boolean) -> Unit,
     private val onLeaveYouTubeSettings: () -> Boolean,
     private val onShowKeyboard: () -> Unit,
+    private val onCommentsCoverPage: (Boolean) -> Unit,
     private val onPlaybackChanged: (PlaybackInfo) -> Unit,
     private val onVideoAspectChanged: (isPortrait: Boolean) -> Unit,
 ) {
@@ -75,6 +76,11 @@ class WebAppInterface(
     @JavascriptInterface
     fun showKeyboard() {
         mainHandler.post { onShowKeyboard() }
+    }
+
+    @JavascriptInterface
+    fun setCommentsCoverPage(cover: Boolean) {
+        mainHandler.post { onCommentsCoverPage(cover) }
     }
 
     /** For the back arrow of YouTube's settings; false if the page is to go back by itself. */

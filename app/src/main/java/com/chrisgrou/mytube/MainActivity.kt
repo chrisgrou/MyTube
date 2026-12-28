@@ -7,6 +7,7 @@ import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
 import android.content.res.Configuration
+import android.graphics.Bitmap
 import android.graphics.Color
 import android.net.Uri
 import android.os.Build
@@ -89,6 +90,7 @@ class MainActivity : AppCompatActivity() {
     private var keepPagePausedUntil = 0L
 
     private var keyboardOpen = false
+    private var commentsCoverPage = false
 
     /**
      * Shape of the most recently played video, reported from the page. Decides
@@ -201,6 +203,10 @@ class MainActivity : AppCompatActivity() {
                 onSetPullToRefreshAllowed = { allowed -> swipeRefresh.isEnabled = allowed },
                 onLeaveYouTubeSettings = ::returnToAppSettings,
                 onShowKeyboard = ::showKeyboard,
+                onCommentsCoverPage = { cover ->
+                    commentsCoverPage = cover
+                    updateNativeButtons()
+                },
                 onPlaybackChanged = ::onPageReport,
                 onVideoAspectChanged = { isPortrait -> lastVideoIsPortrait = isPortrait },
             ),
@@ -254,6 +260,11 @@ class MainActivity : AppCompatActivity() {
                 } catch (e: ActivityNotFoundException) {
                     true
                 }
+            }
+
+            override fun onPageStarted(view: WebView, url: String?, favicon: Bitmap?) {
+                super.onPageStarted(view, url, favicon)
+                commentsCoverPage = false
             }
 
             override fun onPageFinished(view: WebView, url: String?) {
@@ -343,7 +354,7 @@ class MainActivity : AppCompatActivity() {
         buttonSettings.visibility =
             if (isOnYouTubeSettings()) View.VISIBLE else View.GONE
 
-        val showCast = videoIdOnPage() != null && !keyboardOpen && !autoLandscapeActive
+        val showCast = videoIdOnPage() != null && !keyboardOpen && !autoLandscapeActive && !commentsCoverPage
         buttonCast.visibility = if (showCast) View.VISIBLE else View.GONE
         buttonCast.setImageResource(if (tvCast.info != null) R.drawable.ic_cast_connected else R.drawable.ic_cast)
         // Like YouTube's: white over a Short, otherwise by the theme.

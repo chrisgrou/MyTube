@@ -524,6 +524,7 @@ object FeedScript {
 
   var THREADED_ATTRIBUTE = 'data-mytube-threaded';
   var DEPTH_ATTRIBUTE = 'data-mytube-depth';
+  var SHORT_COMMENTS = 'body.page-shorts[engagement-panel-open] ytm-engagement-panel.is-shorts-style:has(ytm-comments-header-renderer)';
 
   // Comments, wherever they open. The name stands out and is next to its date, with
   // the text clear of it; a press on the name is handled further down.
@@ -539,8 +540,14 @@ object FeedScript {
       part + 'Title:not([is-owner="true"]) { color: inherit; }',
       part + 'Title[is-owner="true"] { padding: 1px 8px; margin: 2px 8px 6px 0; }',
       part + 'PublishedTime { flex-shrink: 0; font-size: 12px; line-height: 20px; padding: 2px 0 6px; color: inherit; opacity: 0.6; }',
-      part + 'Text { font-size: 15px; line-height: 21px; margin: 0 0 4px; }',
+      // Four whole lines before "Read more". YouTube lifts the limit once it's pressed.
+      part + 'Text { font-size: 15px; line-height: 21px; max-height: 84px; margin: 0 0 4px; }',
       part + 'Icons { width: 52px; justify-content: flex-start; }',
+      // The creator's heart falls under the buttons in YouTube's own layout, and leaves a gap.
+      'html ytm-creator-heart-renderer { align-self: center; }',
+      'html .YtmCreatorHeartRendererHeartWrapper { display: flex; height: 16px; }',
+      // Over a Short they cover all of it, instead of leaving a strip of dark video.
+      SHORT_COMMENTS + ' { top: 0 !important; height: 100% !important; }',
       flat + ' { padding: 10px 12px; }',
       flat + ' .comment-icon { width: 40px; height: 40px; }',
       flat + ' ytm-comment-replies-renderer { margin: 0 0 0 48px; }',
@@ -683,6 +690,15 @@ object FeedScript {
     setIfChanged(list, THREADED_ATTRIBUTE, threadedReplies ? '' : null);
   }
 
+  // The Cast button is the app's, so it would be on top of the comments.
+  var commentsCoverPage = false;
+  function reportCommentsCoverPage() {
+    var cover = !!document.querySelector(SHORT_COMMENTS);
+    if (cover === commentsCoverPage) return;
+    commentsCoverPage = cover;
+    try { window.MyTubeNative.setCommentsCoverPage(cover); } catch (e) {}
+  }
+
   // The comment whose menu was opened last, which is the one being replied to.
   var commentPressed = null;
   var replyInput = null;
@@ -766,6 +782,7 @@ object FeedScript {
     try { applyPageStyle(); } catch (e) { console.error('MyTube applyPageStyle failed', e); }
     try { applyFilter(); } catch (e) { console.error('MyTube applyFilter failed', e); }
     try { applyReplies(); } catch (e) { console.error('MyTube applyReplies failed', e); }
+    try { reportCommentsCoverPage(); } catch (e) { console.error('MyTube reportCommentsCoverPage failed', e); }
     try { applyReplyBox(); } catch (e) { console.error('MyTube applyReplyBox failed', e); }
     try { hideAds(); } catch (e) { console.error('MyTube hideAds failed', e); }
     try { skipVideoAd(); } catch (e) { console.error('MyTube skipVideoAd failed', e); }
