@@ -520,6 +520,28 @@ object FeedScript {
     ].join('\n') + '}';
   })();
 
+  // Comments, wherever they open. The name stands out and is next to its date, with
+  // the text clear of it; a press on the name is handled further down.
+  var COMMENTS_CSS = (function() {
+    var part = '.YtmCommentRenderer';
+    var thread = '.YtmCommentThreadRendererHost';
+    // YouTube has a layout with replies under replies too, with lines to draw between them.
+    var flat = thread + ':not(.YtmCommentThreadRendererSubThreadsEnabled)';
+    return [
+      part + 'Header { justify-content: flex-start; align-items: center; }',
+      part + 'Title { font-size: 14px; line-height: 20px; font-weight: 600; margin-right: 0; padding: 2px 8px 6px 0; }',
+      part + 'Title:not([is-owner="true"]) { color: inherit; }',
+      part + 'Title[is-owner="true"] { padding: 1px 8px; margin: 2px 8px 6px 0; }',
+      part + 'PublishedTime { flex-shrink: 0; font-size: 12px; line-height: 20px; padding: 2px 0 6px; color: inherit; opacity: 0.6; }',
+      part + 'Text { font-size: 15px; line-height: 21px; margin: 0 0 4px; }',
+      part + 'Icons { width: 52px; justify-content: flex-start; }',
+      flat + ' { padding: 10px 12px; }',
+      flat + ' .comment-icon { width: 40px; height: 40px; }',
+      flat + ' ytm-comment-replies-renderer { margin: 0 0 0 48px; }',
+      flat + ' ytm-comment-replies-renderer .comment-icon { width: 28px; height: 28px; }'
+    ].join('\n');
+  })();
+
   // What the user chose to hide (HideableElement.kt), as CSS so that nothing flashes
   // on screen first. Each is a rule of its own: one that a WebView can't read
   // doesn't take the others with it.
@@ -551,6 +573,13 @@ object FeedScript {
         taken = true;
       } else if (location.pathname === '/select_site' && target.closest('.mobile-topbar-back-arrow')) {
         taken = window.MyTubeNative.leaveYouTubeSettings();
+      } else if (target.closest('.YtmCommentRendererTitle')) {
+        // Only the picture leads to the channel; the name is part of the comment.
+        var channel = target.closest('ytm-comment-renderer').querySelector('a.YtmCommentRendererIconContainer');
+        if (channel) {
+          channel.click();
+          taken = true;
+        }
       }
     } catch (e) {}
     if (!taken) return;
@@ -571,7 +600,7 @@ object FeedScript {
     if (!document.getElementById('mytube-page-style')) {
       var style = document.createElement('style');
       style.id = 'mytube-page-style';
-      style.textContent = HOME_CSS + WATCH_CSS + HIDE_CSS;
+      style.textContent = HOME_CSS + WATCH_CSS + COMMENTS_CSS + HIDE_CSS;
       (document.head || document.documentElement).appendChild(style);
     }
   }
