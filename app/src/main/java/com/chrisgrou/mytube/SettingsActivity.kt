@@ -66,6 +66,8 @@ class SettingsActivity : AppCompatActivity() {
             findViewById<SettingRow>(element.row)
                 .bindSwitch(prefs.isHidden(element)) { prefs.setHidden(element, it) }
         }
+        findViewById<SettingRow>(R.id.rowThreadedReplies)
+            .bindSwitch(prefs.threadedReplies) { prefs.threadedReplies = it }
         findViewById<SettingRow>(R.id.rowFastStart)
             .bindSwitch(prefs.fastStart) { prefs.fastStart = it }
         findViewById<View>(R.id.rowYouTubeSettings).setOnClickListener { openYouTubeSettings() }

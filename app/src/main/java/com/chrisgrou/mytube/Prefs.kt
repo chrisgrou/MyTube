@@ -29,6 +29,11 @@ class Prefs(context: Context) {
         get() = sp.getBoolean(KEY_BLOCK_ADS, true)
         set(value) = sp.edit().putBoolean(KEY_BLOCK_ADS, value).apply()
 
+    /** Replies to a reply go under it, a step to the right, instead of all in a row. */
+    var threadedReplies: Boolean
+        get() = sp.getBoolean(KEY_THREADED_REPLIES, true)
+        set(value) = sp.edit().putBoolean(KEY_THREADED_REPLIES, value).apply()
+
     /** Avoids the wait that YouTube puts before a video with ads; see FeedScript.kt. */
     var fastStart: Boolean
         get() = sp.getBoolean(KEY_FAST_START, true)
@@ -113,6 +118,7 @@ class Prefs(context: Context) {
         private const val KEY_HIDE_IMAGE_POSTS = "hide_image_posts"
         private const val KEY_BLOCK_ADS = "block_ads"
         private const val KEY_HIDE_PREFIX = "hide_"
+        private const val KEY_THREADED_REPLIES = "threaded_replies"
         private const val KEY_FAST_START = "fast_start"
         private const val KEY_HOME_LAYOUT = "home_layout"
         private const val KEY_VIDEO_QUALITY = "video_quality"

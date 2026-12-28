@@ -166,6 +166,15 @@
                     app:rowTitle="@string/pref_adblock_title"
                     app:rowSummary="@string/pref_adblock_summary"
                     app:rowHasSwitch="true" />
+
+                <com.chrisgrou.mytube.ui.SettingRow
+                    android:id="@+id/rowThreadedReplies"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    app:rowIcon="@drawable/ic_replies"
+                    app:rowTitle="@string/pref_threaded_title"
+                    app:rowSummary="@string/pref_threaded_summary"
+                    app:rowHasSwitch="true" />
             </LinearLayout>
 
             <TextView

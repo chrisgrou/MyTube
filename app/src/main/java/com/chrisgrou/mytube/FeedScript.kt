@@ -52,12 +52,14 @@ object FeedScript {
   var fastStartEnabled = false;
   var homeLayout = 'cards';
   var hiddenElements = '';
+  var threadedReplies = false;
   function readPreferences() {
     try { hideEnabled = window.MyTubeNative.isHideImagePostsEnabled(); } catch (e) {}
     try { adBlockEnabled = window.MyTubeNative.isAdBlockEnabled(); } catch (e) {}
     try { homeLayout = window.MyTubeNative.getHomeLayout(); } catch (e) {}
     try { hiddenElements = window.MyTubeNative.getHiddenElements(); } catch (e) {}
     try { fastStartEnabled = window.MyTubeNative.isFastStartEnabled(); } catch (e) {}
+    try { threadedReplies = window.MyTubeNative.isThreadedRepliesEnabled(); } catch (e) {}
   }
   readPreferences();
 
@@ -139,6 +141,7 @@ object FeedScript {
       return obj;
     }
     if (obj.playabilityStatus) checkPlayability(obj);
+    if (obj.onResponseReceivedEndpoints) logReplies(obj.onResponseReceivedEndpoints);
     if (obj.videoDetails && obj.streamingData) {
       playerResponses[obj.videoDetails.videoId] = {
         at: Date.now(),
@@ -238,6 +241,24 @@ object FeedScript {
 
   function isRequestChanged(videoId) {
     return !!requestVariants[videoId] && requestVariants[videoId] !== 'gave-up';
+  }
+
+  // TEMPORARY: the page doesn't show who a reply without a name is for. This is to
+  // see whether what YouTube sends does (see section 50 of PROJECT_CONTENT.md).
+  function logReplies(endpoints) {
+    try {
+      endpoints.forEach(function(endpoint) {
+        var action = endpoint.appendContinuationItemsAction || endpoint.reloadContinuationItemsCommand || {};
+        (action.continuationItems || []).forEach(function(item, i) {
+          var reply = item.commentRenderer;
+          if (!reply) return;
+          window.MyTubeNative.logDebug('MyTube[reply] ' + i + ' id=' + reply.commentId +
+            ' n=' + (reply.replyCount || 0) +
+            ' text=' + origStringify(((reply.contentText || {}).runs || []).slice(0, 3).map(function(run) { return run.text.slice(0, 20); })) +
+            (i ? '' : ' keys=' + Object.keys(reply).join() + ' item=' + Object.keys(item).join() + ' action=' + Object.keys(action).join()));
+        });
+      });
+    } catch (e) {}
   }
 
   var origStringify = JSON.stringify;
@@ -520,6 +541,9 @@ object FeedScript {
     ].join('\n') + '}';
   })();
 
+  var THREADED_ATTRIBUTE = 'data-mytube-threaded';
+  var DEPTH_ATTRIBUTE = 'data-mytube-depth';
+
   // Comments, wherever they open. The name stands out and is next to its date, with
   // the text clear of it; a press on the name is handled further down.
   var COMMENTS_CSS = (function() {
@@ -538,7 +562,15 @@ object FeedScript {
       flat + ' { padding: 10px 12px; }',
       flat + ' .comment-icon { width: 40px; height: 40px; }',
       flat + ' ytm-comment-replies-renderer { margin: 0 0 0 48px; }',
-      flat + ' ytm-comment-replies-renderer .comment-icon { width: 28px; height: 28px; }'
+      flat + ' ytm-comment-replies-renderer .comment-icon { width: 28px; height: 28px; }',
+      // Moved with CSS only: the elements stay where YouTube put them.
+      '[' + THREADED_ATTRIBUTE + '] { display: flex !important; flex-direction: column; }',
+      '[' + THREADED_ATTRIBUTE + '] > * { order: 9999; }',
+      '[' + DEPTH_ATTRIBUTE + '] { position: relative; }',
+      [1, 2, 3].map(function(depth) {
+        return '[' + DEPTH_ATTRIBUTE + '="' + depth + '"] { margin-left: ' + depth * 28 + 'px; }';
+      }).join('\n'),
+      '[' + DEPTH_ATTRIBUTE + ']:not([' + DEPTH_ATTRIBUTE + '="0"])::before { content: ""; position: absolute; left: -15px; top: 0; bottom: 0; width: 2px; border-radius: 1px; background: rgba(128, 128, 128, 0.45); }'
     ].join('\n');
   })();
 
@@ -588,9 +620,81 @@ object FeedScript {
   }, true);
 
   function setRootAttribute(name, value) {
-    var root = document.documentElement;
-    if (root.getAttribute(name) === value) return;
-    if (value === null) root.removeAttribute(name); else root.setAttribute(name, value);
+    setIfChanged(document.documentElement, name, value);
+  }
+
+  // ---------------------------------------------------------------------------
+  // Replies. YouTube lists them all in a row by date. One that answers another
+  // starts with its author's name, so it can go under the last thing that author
+  // wrote before it. Those without a name stay at the first level: the page only
+  // tells how many answers a reply has, not which they are, and a wrong guess is
+  // worse than none.
+  // ---------------------------------------------------------------------------
+  function applyReplies() {
+    var lists = document.querySelectorAll('ytm-comment-replies-renderer');
+    for (var i = 0; i < lists.length; i++) arrangeReplies(lists[i]);
+  }
+
+  function arrangeReplies(list) {
+    // YouTube's own layout with replies under replies needs no help.
+    if (list.closest('.YtmCommentThreadRendererSubThreadsEnabled')) return;
+    var replies = [];
+    for (var c = list.firstElementChild; c; c = c.nextElementSibling) {
+      if (c.localName === 'ytm-comment-renderer') replies.push(c);
+    }
+    if (!replies.length) return;
+
+    var lastBy = {};
+    var root = list.parentElement && list.parentElement.querySelector('ytm-comment-renderer');
+    if (root && !list.contains(root)) lastBy[authorOf(root)] = null;
+    var children = replies.map(function() { return []; });
+    var top = [];
+    replies.forEach(function(reply, i) {
+      var name = separateMention(reply, Object.keys(lastBy));
+      var parent = name ? lastBy[name] : null;
+      (parent === null ? top : children[parent]).push(i);
+      lastBy[authorOf(reply)] = i;
+    });
+
+    var order = 0;
+    function place(indices, depth) {
+      indices.forEach(function(i) {
+        setIfChanged(replies[i], DEPTH_ATTRIBUTE, threadedReplies ? String(Math.min(depth, 3)) : null);
+        var position = threadedReplies ? String(order++) : '';
+        if (replies[i].style.order !== position) replies[i].style.order = position;
+        place(children[i], depth + 1);
+      });
+    }
+    place(top, 0);
+    setIfChanged(list, THREADED_ATTRIBUTE, threadedReplies ? '' : null);
+  }
+
+  function authorOf(comment) {
+    var link = comment.querySelector('a.YtmCommentRendererIconContainer');
+    return (link && link.getAttribute('aria-label') || '').trim();
+  }
+
+  /**
+   * Which of [names] the comment starts with, if any. YouTube loses the space
+   * after it ("@someoneI agree"), so this puts it back.
+   */
+  function separateMention(comment, names) {
+    var text = comment.querySelector('.YtmCommentRendererText');
+    var node = text && document.createTreeWalker(text, NodeFilter.SHOW_TEXT).nextNode();
+    var match = node && /^[\u200b\s]*(?=@)/.exec(node.data);
+    if (!match) return null;
+    var rest = node.data.slice(match[0].length);
+    var name = names.filter(function(n) { return n.length > 1 && rest.indexOf(n) === 0; })
+      .sort(function(a, b) { return b.length - a.length; })[0];
+    if (!name) return null;
+    var after = rest.slice(name.length);
+    if (after && !/^[\s,.:;!?]/.test(after)) node.data = match[0] + name + ' ' + after;
+    return name;
+  }
+
+  function setIfChanged(element, name, value) {
+    if (element.getAttribute(name) === value) return;
+    if (value === null) element.removeAttribute(name); else element.setAttribute(name, value);
   }
 
   function applyPageStyle() {
@@ -608,6 +712,7 @@ object FeedScript {
   function tick() {
     try { applyPageStyle(); } catch (e) { console.error('MyTube applyPageStyle failed', e); }
     try { applyFilter(); } catch (e) { console.error('MyTube applyFilter failed', e); }
+    try { applyReplies(); } catch (e) { console.error('MyTube applyReplies failed', e); }
     try { hideAds(); } catch (e) { console.error('MyTube hideAds failed', e); }
     try { skipVideoAd(); } catch (e) { console.error('MyTube skipVideoAd failed', e); }
   }
@@ -987,6 +1092,7 @@ object FeedScript {
     readPreferences();
     applyPageStyle();
     applyFilter();
+    applyReplies();
   };
 })();
 """

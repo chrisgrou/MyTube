@@ -44,6 +44,11 @@ class WebAppInterface(
     }
 
     @JavascriptInterface
+    fun isThreadedRepliesEnabled(): Boolean {
+        return Prefs(context).threadedReplies
+    }
+
+    @JavascriptInterface
     fun isFastStartEnabled(): Boolean {
         return Prefs(context).fastStart
     }
