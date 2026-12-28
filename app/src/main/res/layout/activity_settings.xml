@@ -126,6 +126,15 @@
                     app:rowEndIcon="@drawable/ic_chevron_right" />
 
                 <com.chrisgrou.mytube.ui.SettingRow
+                    android:id="@+id/rowFastStart"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    app:rowIcon="@drawable/ic_bolt"
+                    app:rowTitle="@string/pref_fast_start_title"
+                    app:rowSummary="@string/pref_fast_start_summary"
+                    app:rowHasSwitch="true" />
+
+                <com.chrisgrou.mytube.ui.SettingRow
                     android:id="@+id/rowTv"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
@@ -190,15 +199,6 @@
                     app:rowIcon="@drawable/ic_history"
                     app:rowTitle="@string/section_history"
                     app:rowEndIcon="@drawable/ic_chevron_right" />
-
-                <com.chrisgrou.mytube.ui.SettingRow
-                    android:id="@+id/rowStartExperiment"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    app:rowIcon="@drawable/ic_bolt"
-                    app:rowTitle="@string/pref_start_experiment_title"
-                    app:rowSummary="@string/pref_start_experiment_summary"
-                    app:rowHasSwitch="true" />
 
                 <com.chrisgrou.mytube.ui.SettingRow
                     android:id="@+id/rowDebugLog"

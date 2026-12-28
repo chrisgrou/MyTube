@@ -55,8 +55,8 @@
     <string name="section_history">Ιστορικό ενημερώσεων</string>
     <string name="history_empty">Δεν υπάρχει ακόμα ιστορικό ενημερώσεων σε αυτή τη συσκευή.</string>
 
-    <string name="pref_start_experiment_title">Δοκιμή γρήγορης εκκίνησης</string>
-    <string name="pref_start_experiment_summary">Προσωρινό. Θέλει ανοιχτό τον αποκλεισμό διαφημίσεων</string>
+    <string name="pref_fast_start_title">Γρήγορη εκκίνηση</string>
+    <string name="pref_fast_start_summary">Μαζί με τον αποκλεισμό διαφημίσεων</string>
 
     <string name="copy_debug_log">Αντιγραφή debug log</string>
     <string name="debug_log_copied">Το debug log αντιγράφηκε (%1$d γραμμές).</string>

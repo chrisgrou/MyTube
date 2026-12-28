@@ -49,13 +49,13 @@ object FeedScript {
   // re-reads them when the user comes back from Settings.
   var hideEnabled = true;
   var adBlockEnabled = true;
-  var startExperimentEnabled = false;
+  var fastStartEnabled = false;
   var homeLayout = 'cards';
   function readPreferences() {
     try { hideEnabled = window.MyTubeNative.isHideImagePostsEnabled(); } catch (e) {}
     try { adBlockEnabled = window.MyTubeNative.isAdBlockEnabled(); } catch (e) {}
     try { homeLayout = window.MyTubeNative.getHomeLayout(); } catch (e) {}
-    try { startExperimentEnabled = window.MyTubeNative.isStartExperimentEnabled(); } catch (e) {}
+    try { fastStartEnabled = window.MyTubeNative.isFastStartEnabled(); } catch (e) {}
   }
   readPreferences();
 
@@ -186,7 +186,7 @@ object FeedScript {
   } catch (e) {}
 
   // ---------------------------------------------------------------------------
-  // EXPERIMENT, off unless enabled in Settings: getting rid of the wait that
+  // Fast start, unless turned off in Settings: getting rid of the wait that
   // replaces a stripped pre-roll.
   //
   // Measured on the user's phone: with ads in the response, the media only starts
@@ -253,7 +253,7 @@ object FeedScript {
   var origStringify = JSON.stringify;
   JSON.stringify = function(value) {
     var args = arguments;
-    if (startExperimentEnabled && adBlockEnabled && value && typeof value === 'object') {
+    if (fastStartEnabled && adBlockEnabled && value && typeof value === 'object') {
       try {
         args = Array.prototype.slice.call(arguments);
         args[0] = changePlayerRequest(value);
@@ -279,14 +279,14 @@ object FeedScript {
 
   function checkPlayability(response) {
     var status = response.playabilityStatus.status;
-    if (!startExperimentEnabled || !status || status === 'OK') return;
+    if (!fastStartEnabled || !status || status === 'OK') return;
     var videoId = (response.videoDetails && response.videoDetails.videoId) || watchedVideoId();
     // Later, so that the page has dealt with this answer first.
     setTimeout(function() { giveUpVariant(videoId, status); }, 500);
   }
 
   document.addEventListener('loadstart', function(e) {
-    if (!startExperimentEnabled) return;
+    if (!fastStartEnabled) return;
     var video = e.target;
     var videoId = watchedVideoId();
     setTimeout(function() {
@@ -462,8 +462,8 @@ object FeedScript {
   var CHIP = 'ytm-chip-cloud-chip-renderer';
 
   function chipCss(page) {
-    return page + '.chip-bar-contents ' + CHIP + ' { padding: 4px 0; }' +
-      page + CHIP + ' .chip-container { height: 40px; padding: 0 16px; border-radius: 20px; font-size: 15px; }';
+    return page + '.chip-bar-contents { --chip-bar-chip-gap: 6px; }' +
+      page + CHIP + ' .chip-container { border-radius: 16px; }';
   }
   var HOME_CSS = (function() {
     var item = 'ytm-rich-item-renderer.rich-item-single-standard-column';
@@ -472,6 +472,14 @@ object FeedScript {
     var list = 'html[' + HOME_ATTRIBUTE + '="list"] ' + item;
     return [
       chipCss(all),
+      // As little as possible above the first video: 40px for the categories, not 50.
+      all + '.rich-grid-sticky-header { margin-bottom: 40px !important; }',
+      all + '.rich-grid-sticky-header .chip-bar-contents { height: 40px; }',
+      all + '.rich-grid-sticky-header ' + CHIP + ' { padding: 2px 0 6px; }',
+      all + '.rich-grid-sticky-header ' + CHIP + '.more-drawer { margin-left: 12px; }',
+      all + '.rich-grid-sticky-header ytm-chip-divider-renderer { display: none; }',
+      all + '.rich-grid-renderer-contents > ytm-rich-section-renderer:first-child { padding-top: 0; }',
+      all + 'ytm-rich-section-renderer .ytShelfHeaderLayoutHost { min-height: 40px; padding-top: 0; padding-bottom: 4px; }',
       all + item + ' { padding-left: 12px; padding-right: 12px; box-sizing: border-box; }',
       all + item + ' .ytLockupViewModelMetadata { margin-left: 0; margin-right: 0; }',
       all + item + ' yt-thumbnail-view-model { border-radius: 16px; overflow: hidden; }',
@@ -751,7 +759,7 @@ object FeedScript {
 
   // ---------------------------------------------------------------------------
   // Where the time goes when a video starts, one line per video. The wait turned
-  // out to follow 'ads': see the experiment above.
+  // out to follow 'ads': see the fast start above.
   // ---------------------------------------------------------------------------
   var lastTapAt = Math.round(performance.timeOrigin) || Date.now();
   window.addEventListener('click', function(e) {

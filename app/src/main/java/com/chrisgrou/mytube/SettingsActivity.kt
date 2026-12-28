@@ -62,8 +62,8 @@ class SettingsActivity : AppCompatActivity() {
         rowTv.setOnClickListener { if (prefs.tv == null) pairTv() else showTvOptions() }
         findViewById<SettingRow>(R.id.rowBlockAds).bindSwitch(prefs.blockAds) { prefs.blockAds = it }
         findViewById<SettingRow>(R.id.rowHidePosts).bindSwitch(prefs.hideImagePosts) { prefs.hideImagePosts = it }
-        findViewById<SettingRow>(R.id.rowStartExperiment)
-            .bindSwitch(prefs.startExperiment) { prefs.startExperiment = it }
+        findViewById<SettingRow>(R.id.rowFastStart)
+            .bindSwitch(prefs.fastStart) { prefs.fastStart = it }
         findViewById<View>(R.id.rowYouTubeSettings).setOnClickListener { openYouTubeSettings() }
         findViewById<View>(R.id.rowHistory).setOnClickListener { showHistory() }
         findViewById<View>(R.id.rowDebugLog).setOnClickListener { copyDebugLogToClipboard() }

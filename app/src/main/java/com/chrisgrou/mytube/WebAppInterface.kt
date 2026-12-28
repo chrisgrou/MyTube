@@ -36,8 +36,8 @@ class WebAppInterface(
     }
 
     @JavascriptInterface
-    fun isStartExperimentEnabled(): Boolean {
-        return Prefs(context).startExperiment
+    fun isFastStartEnabled(): Boolean {
+        return Prefs(context).fastStart
     }
 
     @JavascriptInterface
