@@ -2,6 +2,7 @@
 <resources>
     <string name="app_name">MyTube</string>
     <string name="settings_title">Ρυθμίσεις</string>
+    <string name="app_settings">Ρυθμίσεις MyTube</string>
     <string name="back">Πίσω</string>
 
     <string name="pref_filter_title">Απόκρυψη posts με εικόνες</string>

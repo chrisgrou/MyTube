@@ -5,6 +5,7 @@ import android.content.Intent
 import android.net.Uri
 import androidx.core.content.FileProvider
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -14,7 +15,30 @@ import java.io.File
  *  system package installer, which shows Android's own install-confirmation UI. */
 object UpdateInstaller {
 
+    private const val ATTEMPTS = 5
+
     private val client = OkHttpClient()
+
+    /**
+     * Every build replaces the one before it, whose APK is then gone: what was found
+     * a while ago may no longer be there, and for some seconds in between nothing is.
+     * So this looks again for the latest, and once more after a 404.
+     */
+    suspend fun <T> withLatest(
+        find: suspend () -> UpdateInfo,
+        pauseMs: Long = 6_000,
+        download: suspend (UpdateInfo) -> T,
+    ): T {
+        repeat(ATTEMPTS - 1) {
+            try {
+                return download(find())
+            } catch (e: HttpException) {
+                if (e.code != 404) throw e
+                delay(pauseMs)
+            }
+        }
+        return download(find())
+    }
 
     suspend fun downloadApk(context: Context, url: String, onProgress: (Float) -> Unit = {}): Uri =
         withContext(Dispatchers.IO) {
@@ -22,7 +46,7 @@ object UpdateInstaller {
             val file = File(dir, "update.apk")
             val request = Request.Builder().url(url).build()
             client.newCall(request).execute().use { response ->
-                if (!response.isSuccessful) error("HTTP ${response.code}")
+                if (!response.isSuccessful) throw HttpException(response.code, "HTTP ${response.code}")
                 val body = response.body ?: error("Empty response body")
                 val total = body.contentLength()
                 file.outputStream().use { out ->

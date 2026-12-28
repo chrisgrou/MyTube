@@ -66,7 +66,7 @@ class MainActivity : AppCompatActivity() {
     private var customView: View? = null
     private var customViewCallback: WebChromeClient.CustomViewCallback? = null
     private var fullscreenContainer: PlayerGestureLayout? = null
-    private lateinit var buttonSettings: ImageButton
+    private lateinit var buttonSettings: View
     private lateinit var buttonCast: ImageButton
 
     private lateinit var tvCast: TvCast

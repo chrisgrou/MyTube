@@ -141,6 +141,12 @@ class SettingsActivity : AppCompatActivity() {
         R.string.download_install,
     )
 
+    private fun showDownloading(update: UpdateInfo) = showUpdateState(
+        R.string.downloading_update,
+        getString(R.string.update_current_build, update.versionCode),
+        button = null,
+    )
+
     private fun downloadAndInstall(update: UpdateInfo) {
         if (!UpdateInstaller.canRequestInstall(this)) {
             showUpdateState(
@@ -152,19 +158,25 @@ class SettingsActivity : AppCompatActivity() {
             return
         }
 
-        showUpdateState(R.string.downloading_update, getString(R.string.update_current_build, update.versionCode), null)
+        showDownloading(update)
         progressUpdate.progress = 0
         progressUpdate.isVisible = true
 
         lifecycleScope.launch {
             val result = runCatching {
-                UpdateInstaller.downloadApk(this@SettingsActivity, update.apkUrl) { progress ->
-                    progressUpdate.progress = (progress * 100).toInt()
+                UpdateInstaller.withLatest(
+                    find = { UpdateChecker.checkForUpdate(BuildConfig.GITHUB_REPO, BuildConfig.VERSION_CODE) ?: update },
+                ) { latest ->
+                    pendingUpdate = latest
+                    showDownloading(latest)
+                    UpdateInstaller.downloadApk(this@SettingsActivity, latest.apkUrl) { progress ->
+                        progressUpdate.progress = (progress * 100).toInt()
+                    }
                 }
             }
             progressUpdate.isVisible = false
             result.onSuccess { uri ->
-                showAvailable(update)
+                showAvailable(pendingUpdate ?: update)
                 UpdateInstaller.launchInstall(this@SettingsActivity, uri)
             }.onFailure { error ->
                 showUpdateState(R.string.update_download_failed, error.message.orEmpty(), R.string.download_install)

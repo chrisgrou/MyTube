@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
     android:id="@+id/rootContainer"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
@@ -27,25 +28,24 @@
         android:max="100"
         android:progressTint="@color/youtube_red" />
 
-    <!-- Native, always-reachable entry point to Settings. A JS-injected row on
-         YouTube's own Settings page repeatedly failed to render on-device across
-         several attempts (see FeedScript.kt's history) despite matching a
-         captured DOM snapshot every time, so this is the reliable fallback: a
-         small, semi-transparent button that doesn't depend on YouTube's markup
-         at all. Placed on the right edge, vertically centered — YouTube's own
-         UI only ever occupies the very top (header) and very bottom (tab bar)
-         of this screen, so this spot never collides with it. -->
-    <ImageButton
+    <!-- Only on YouTube's own Settings page, in the free space of its header (48dp
+         high). A native view: rows injected in the page never showed up on the
+         phone, so this doesn't depend on YouTube's markup. -->
+    <com.google.android.material.button.MaterialButton
         android:id="@+id/buttonSettings"
-        android:layout_width="36dp"
-        android:layout_height="36dp"
-        android:layout_gravity="center_vertical|end"
-        android:layout_marginEnd="6dp"
-        android:alpha="0.55"
-        android:background="@drawable/bg_settings_button"
-        android:contentDescription="@string/settings_title"
-        android:padding="7dp"
-        android:src="@drawable/ic_settings" />
+        style="@style/Widget.MyTube.Button.Secondary"
+        android:layout_width="wrap_content"
+        android:layout_height="40dp"
+        android:layout_gravity="top|end"
+        android:layout_marginTop="4dp"
+        android:layout_marginEnd="8dp"
+        android:paddingStart="14dp"
+        android:paddingEnd="16dp"
+        android:text="@string/app_settings"
+        android:textSize="14sp"
+        app:icon="@drawable/ic_settings"
+        app:iconPadding="8dp"
+        app:iconSize="20dp" />
 
     <!-- In the free space of YouTube's header (48dp high), left of its search and
          menu buttons, 48dp each. The background keeps it visible over a Short. -->

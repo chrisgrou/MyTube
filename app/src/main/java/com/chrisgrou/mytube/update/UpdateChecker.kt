@@ -5,8 +5,12 @@ import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONObject
+import java.io.IOException
 
 data class UpdateInfo(val versionCode: Int, val apkUrl: String, val releaseUrl: String, val releaseNotes: String?)
+
+/** GitHub answered with an error. */
+class HttpException(val code: Int, message: String) : IOException(message)
 
 /**
  * Checks the repo's "latest" GitHub Release (a fixed tag CI replaces on every push,
@@ -35,7 +39,7 @@ object UpdateChecker {
             .header("User-Agent", "MyTube-Android-App")
             .build()
         client.newCall(request).execute().use { response ->
-            if (!response.isSuccessful) error("HTTP ${response.code} από το GitHub")
+            if (!response.isSuccessful) throw HttpException(response.code, "HTTP ${response.code} από το GitHub")
             val json = JSONObject(response.body?.string().orEmpty())
             val assets = json.optJSONArray("assets")
             if (assets == null || assets.length() == 0) error("Το release 'latest' δεν έχει APK asset")
