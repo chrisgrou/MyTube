@@ -18,7 +18,7 @@ import android.webkit.JavascriptInterface
 class WebAppInterface(
     private val context: Context,
     private val onSetPullToRefreshAllowed: (Boolean) -> Unit,
-    private val onVideoPlayingChanged: (Boolean) -> Unit,
+    private val onVideoPlayingChanged: (playing: Boolean, audible: Boolean) -> Unit,
     private val onVideoAspectChanged: (isPortrait: Boolean) -> Unit,
 ) {
 
@@ -54,8 +54,8 @@ class WebAppInterface(
     }
 
     @JavascriptInterface
-    fun setVideoPlaying(playing: Boolean) {
-        mainHandler.post { onVideoPlayingChanged(playing) }
+    fun setVideoPlaying(playing: Boolean, audible: Boolean) {
+        mainHandler.post { onVideoPlayingChanged(playing, audible) }
     }
 
     @JavascriptInterface

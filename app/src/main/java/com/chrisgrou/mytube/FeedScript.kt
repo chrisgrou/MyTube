@@ -55,8 +55,9 @@ object FeedScript {
   // ---------------------------------------------------------------------------
   // Background audio: never let the page find out it was backgrounded.
   //
-  // PlaybackService.kt keeps the *process* alive once the app is backgrounded —
-  // necessary but not sufficient. YouTube's own player watches the Page
+  // One of three parts: PlaybackService.kt keeps the process alive and
+  // WindowVisibilityGate.kt stops Chromium itself from pausing the video. This
+  // one is for the page: YouTube's own player watches the Page
   // Visibility API and pauses the video the moment the tab is reported hidden,
   // the same way most video sites do to save battery. So document.hidden/
   // visibilityState are pinned to "visible", and the visibility/lifecycle events
@@ -347,13 +348,24 @@ object FeedScript {
   // state and let native hold FLAG_KEEP_SCREEN_ON only while something plays.
   // Media events don't bubble, so these listen in the capture phase — that still
   // reaches document, and it covers <video> elements created later.
-  function reportVideoPlaying(playing) {
-    try { window.MyTubeNative.setVideoPlaying(playing); } catch (e) {}
+  //
+  // Looks at every video rather than just the event's, since a feed preview
+  // pausing says nothing about the one being watched. "audible" keeps muted
+  // previews from counting as background playback.
+  function reportVideoPlaying() {
+    var playing = false;
+    var audible = false;
+    var videos = document.querySelectorAll('video');
+    for (var i = 0; i < videos.length; i++) {
+      if (videos[i].paused || videos[i].ended) continue;
+      playing = true;
+      if (!videos[i].muted && videos[i].volume > 0) audible = true;
+    }
+    try { window.MyTubeNative.setVideoPlaying(playing, audible); } catch (e) {}
   }
-  document.addEventListener('playing', function() { reportVideoPlaying(true); }, true);
-  document.addEventListener('play', function() { reportVideoPlaying(true); }, true);
-  document.addEventListener('pause', function() { reportVideoPlaying(false); }, true);
-  document.addEventListener('ended', function() { reportVideoPlaying(false); }, true);
+  ['playing', 'play', 'pause', 'ended', 'volumechange'].forEach(function(type) {
+    document.addEventListener(type, reportVideoPlaying, true);
+  });
 
   // ---------------------------------------------------------------------------
   // Nudge playback back on after a seek.

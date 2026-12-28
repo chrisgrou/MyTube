@@ -22,7 +22,7 @@ Repo: `chrisgrou/mytube` (GitHub). Package/applicationId: `com.chrisgrou.mytube`
 6. Μπορεί να γίνει default handler για YouTube links (βλ. ενότητα 7 παρακάτω).
 7. Επιλέγει προτιμώμενη ποιότητα βίντεο για κάθε βίντεο αυτόματα (βλ. ενότητα 8 παρακάτω).
 8. Συνεχίζει να παίζει ήχο όταν κλειδώνεις την οθόνη ή αλλάζεις εφαρμογή (βλ. ενότητα 9
-   παρακάτω). Media notification controls: επόμενο βήμα, όχι ακόμα.
+   και 34 παρακάτω), με play/pause από την ειδοποίηση και την οθόνη κλειδώματος.
 
 ## Αρχιτεκτονική / decisions
 
@@ -819,3 +819,21 @@ Screenshot: Short σκουρωμένο, με ορατή τη μπάρα προό
   πραγματικό YouTube, που ζητάει CAPTCHA σε datacenter IP). Η τεχνική (Playwright + CDP
   `Runtime.evaluate` με `userGesture:false` + `Input.dispatchTouchEvent`) αξίζει να
   ξαναχρησιμοποιηθεί: πιάνει λάθη user activation χωρίς συσκευή.
+
+### 34. Background audio, η αιτία που έλειπε (v1.10.0)
+Οι ενότητες 9–10 κάλυπταν δύο από τα τρία που χρειάζονται. Ο χρήστης ανέφερε ότι ο ήχος
+σταματούσε σε ~1". Το τρίτο:
+- **Το Chromium παύει μόνο του το βίντεο όταν κρύβεται το παράθυρο** (`onWindowVisibilityChanged`),
+  ανεξάρτητα από το τι βλέπει η σελίδα. `WindowVisibilityGate` + `PlayerWebView`: όσο ισχύει
+  `holdVisible`, η αλλαγή ορατότητας δεν προωθείται στο WebView.
+- Σε fullscreen η σελίδα ζει στο custom view, όχι στο WebView, γι' αυτό έχει gate και το
+  `PlayerGestureLayout`.
+- `holdVisible` ισχύει ακριβώς όσο τρέχει το `PlaybackService` (`MainActivity.holdPageVisible`).
+- `setVideoPlaying(playing, audible)`: υπολογίζεται από όλα τα `<video>`· το service ξεκινά μόνο
+  αν κάποιο ακούγεται, ώστε τα βουβά previews να μην παίζουν στο background.
+- Παύση: 45" μέχρι να σταματήσει το service με την εφαρμογή στην οθόνη, 10' στο background.
+- `startForegroundService` από το background πετάει `IllegalStateException` (Android 12+). Τώρα
+  πιάνεται. Είναι η πιθανή αιτία της ενότητας 23 (κλήση → παύση → service σταματά → τέλος κλήσης →
+  το βίντεο ξαναρχίζει → crash). Δεν έχει επιβεβαιωθεί με stack trace.
+- `START_NOT_STICKY`: χωρίς τη διαδικασία δεν υπάρχει σελίδα να παίξει.
+- Δεν έχει δοκιμαστεί σε συσκευή (το desktop Chromium δεν έχει αυτή τη συμπεριφορά).

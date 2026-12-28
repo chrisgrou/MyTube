@@ -63,7 +63,7 @@ class PlaybackService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_TOGGLE) {
             PlaybackControl.toggleHandler?.invoke()
-            return START_STICKY
+            return START_NOT_STICKY
         }
 
         val playing = intent?.getBooleanExtra(EXTRA_PLAYING, true) ?: true
@@ -79,7 +79,9 @@ class PlaybackService : Service() {
         } else {
             startForeground(NOTIFICATION_ID, notification)
         }
-        return START_STICKY
+        // If the process dies there's no page left to play, so don't come back
+        // with a "playing" notification that controls nothing.
+        return START_NOT_STICKY
     }
 
     override fun onDestroy() {

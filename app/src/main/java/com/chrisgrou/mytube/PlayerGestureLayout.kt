@@ -28,6 +28,13 @@ class PlayerGestureLayout(context: Context) : FrameLayout(context) {
     private var dragging = false
     private var startedOnLeftHalf = false
 
+    /** In fullscreen the page is hosted here, not in the WebView, so this needs one too. */
+    val visibilityGate = WindowVisibilityGate { super.dispatchWindowVisibilityChanged(it) }
+
+    override fun dispatchWindowVisibilityChanged(visibility: Int) {
+        visibilityGate.onWindowVisibility(visibility)
+    }
+
     override fun onInterceptTouchEvent(ev: MotionEvent): Boolean {
         when (ev.actionMasked) {
             MotionEvent.ACTION_DOWN -> {

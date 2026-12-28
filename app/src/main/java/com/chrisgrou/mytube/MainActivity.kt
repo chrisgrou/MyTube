@@ -43,6 +43,7 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import androidx.lifecycle.Lifecycle
 import androidx.swiperefreshlayout.widget.SwipeRefreshLayout
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
@@ -58,7 +59,7 @@ private const val DESKTOP_LIKE_MOBILE_UA =
 
 class MainActivity : AppCompatActivity() {
 
-    private lateinit var webView: WebView
+    private lateinit var webView: PlayerWebView
     private lateinit var progressBar: ProgressBar
     private lateinit var swipeRefresh: SwipeRefreshLayout
     private var customView: View? = null
@@ -170,9 +171,9 @@ class MainActivity : AppCompatActivity() {
             WebAppInterface(
                 context = this,
                 onSetPullToRefreshAllowed = { allowed -> swipeRefresh.isEnabled = allowed },
-                onVideoPlayingChanged = { playing ->
+                onVideoPlayingChanged = { playing, audible ->
                     keepScreenOn(playing)
-                    setPlaybackServiceRunning(playing)
+                    setPlaybackServiceRunning(playing && audible)
                 },
                 onVideoAspectChanged = { isPortrait -> lastVideoIsPortrait = isPortrait },
             ),
@@ -334,6 +335,7 @@ class MainActivity : AppCompatActivity() {
     private fun enterFullscreen(playerView: View) {
         val container = PlayerGestureLayout(this).apply {
             setBackgroundColor(Color.BLACK)
+            visibilityGate.holdVisible = playbackServiceRunning
             addView(
                 playerView,
                 FrameLayout.LayoutParams(
@@ -515,6 +517,7 @@ class MainActivity : AppCompatActivity() {
 
     companion object {
         private const val STOP_SERVICE_DELAY_MS = 45_000L
+        private const val STOP_SERVICE_DELAY_BACKGROUND_MS = 10 * 60_000L
 
         private const val ROTATION_RETRY_MS = 400L
         private const val ROTATION_MAX_ATTEMPTS = 25
@@ -540,60 +543,64 @@ class MainActivity : AppCompatActivity() {
      * WebView's audio playing) once the app is backgrounded or the screen locks;
      * see its own doc comment for why a foreground service is what that takes.
      *
-     * onVideoPlayingChanged(true) fires on every 'playing' event, not just the
-     * first one for a given video (resume after pause, recovering from
-     * buffering, a quality change reapplying...) — when the service is
-     * already running, each of those is just a state refresh (plain
-     * startService, not startForegroundService) so the notification/media
-     * session reflect "playing" correctly, not a fresh start. Only the very
-     * first start uses startForegroundService, which used to matter a lot
-     * more: PlaybackService used to request its own audio focus on every
-     * onStartCommand, and that repeated re-acquisition was stealing focus
-     * back from the WebView's own already-playing video, auto-pausing it
-     * within milliseconds. That's moot now — the service doesn't touch audio
-     * focus at all anymore — but the distinction (fresh start vs. state
-     * refresh) stays useful for the notification/media session's sake.
+     * It also marks how long the page is allowed to go on playing unseen
+     * (holdPageVisible).
      *
-     * Stopping is debounced by STOP_SERVICE_DELAY_MS: a real pause (the user
-     * tapping pause, the video ending) shouldn't keep the foreground service
-     * alive forever, but a *transient* interruption — a phone call is the
-     * reported case — pauses the video too, and that's exactly the moment
-     * the app is backgrounded and most exposed to the OS killing it for
-     * memory if nothing is holding foreground status. Giving pause a brief
-     * grace period before actually stopping the service means a call ending
-     * a few seconds later finds the process (and so the WebView, and so the
-     * video) still alive, rather than needing a full relaunch.
+     * onVideoPlayingChanged(true) fires on every 'playing' event, so when the
+     * service is already running this is only a state refresh for the
+     * notification/media session.
+     *
+     * Stopping is delayed because a pause may be temporary, and much longer in
+     * the background: the notification is the only way to press play again from
+     * there, and once the service is gone Android won't let it start until the
+     * app is back on screen. (Unhandled, that refusal is a crash — the likely
+     * reason the app was gone after a phone call that had paused a video.)
      */
-    private val stopServiceRunnable = Runnable {
+    private fun setPlaybackServiceRunning(running: Boolean) {
+        handler.removeCallbacks(stopServiceRunnable)
+        if (!running && !playbackServiceRunning) return
+
+        val intent = Intent(this, PlaybackService::class.java).putExtra(PlaybackService.EXTRA_PLAYING, running)
+        try {
+            if (playbackServiceRunning) startService(intent) else ContextCompat.startForegroundService(this, intent)
+        } catch (e: IllegalStateException) {
+            // Not allowed from the background (Android 12+).
+            DebugLog.add("MyTube[service] refused: $e")
+            return
+        }
+
+        if (running) {
+            playbackServiceRunning = true
+            holdPageVisible(true)
+        } else {
+            pausedAt = SystemClock.elapsedRealtime()
+            handler.postDelayed(stopServiceRunnable, STOP_SERVICE_DELAY_MS)
+        }
+    }
+
+    private var pausedAt = 0L
+
+    private val stopServiceRunnable = object : Runnable {
+        override fun run() {
+            val onScreen = lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
+            val pausedFor = SystemClock.elapsedRealtime() - pausedAt
+            if (onScreen || pausedFor >= STOP_SERVICE_DELAY_BACKGROUND_MS) {
+                stopPlaybackService()
+            } else {
+                handler.postDelayed(this, STOP_SERVICE_DELAY_MS)
+            }
+        }
+    }
+
+    private fun stopPlaybackService() {
         playbackServiceRunning = false
+        holdPageVisible(false)
         stopService(Intent(this, PlaybackService::class.java))
     }
 
-    private fun setPlaybackServiceRunning(running: Boolean) {
-        if (running) {
-            handler.removeCallbacks(stopServiceRunnable)
-            val intent = Intent(this, PlaybackService::class.java).putExtra(PlaybackService.EXTRA_PLAYING, true)
-            if (playbackServiceRunning) {
-                // Already running — this is a resume/retrigger, not a fresh
-                // start. A plain startService (not startForegroundService) is
-                // enough: it still reaches onStartCommand to refresh the
-                // notification/media session to "playing", without the
-                // first-call ceremony.
-                startService(intent)
-                return
-            }
-            playbackServiceRunning = true
-            ContextCompat.startForegroundService(this, intent)
-        } else {
-            if (!playbackServiceRunning) return
-            // Reflect "paused" on the notification/lock screen right away,
-            // even though the service itself keeps running a bit longer (see
-            // stopServiceRunnable's doc comment below) in case this is just a
-            // brief interruption.
-            startService(Intent(this, PlaybackService::class.java).putExtra(PlaybackService.EXTRA_PLAYING, false))
-            handler.removeCallbacks(stopServiceRunnable)
-            handler.postDelayed(stopServiceRunnable, STOP_SERVICE_DELAY_MS)
-        }
+    private fun holdPageVisible(hold: Boolean) {
+        webView.visibilityGate.holdVisible = hold
+        fullscreenContainer?.visibilityGate?.holdVisible = hold
     }
 
     /**
@@ -763,7 +770,7 @@ class MainActivity : AppCompatActivity() {
         // touch a Service after this Activity (and its Handler's use of it)
         // is gone.
         handler.removeCallbacksAndMessages(null)
-        stopServiceRunnable.run()
+        stopPlaybackService()
         PlaybackControl.toggleHandler = null
         (webView.parent as? ViewGroup)?.removeView(webView)
         webView.destroy()
