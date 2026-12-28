@@ -272,9 +272,17 @@ object FeedScript {
   // ---------------------------------------------------------------------------
   // Remember the user's last volume/mute, so each new video opens the same
   // way instead of resetting to full volume every time.
+  //
+  // Only for the video being watched: previews are muted by YouTube, and that's
+  // neither for us to undo nor the user's preference to remember.
   // ---------------------------------------------------------------------------
+  function isBeingWatched(videoEl) {
+    if (!videoEl) return false;
+    return onShortsPage() || (location.pathname === '/watch' && !!videoEl.closest('#movie_player'));
+  }
+
   function applyPreferredVolume(videoEl) {
-    if (!videoEl || videoEl.getAttribute('data-mytube-volume-applied') === '1') return;
+    if (!isBeingWatched(videoEl) || videoEl.getAttribute('data-mytube-volume-applied') === '1') return;
     try {
       var volume = window.MyTubeNative.getPreferredVolume();
       var muted = window.MyTubeNative.isPreferredMuted();
@@ -285,7 +293,7 @@ object FeedScript {
   }
 
   function savePreferredVolume(videoEl) {
-    if (!videoEl) return;
+    if (!isBeingWatched(videoEl)) return;
     try { window.MyTubeNative.setPreferredVolume(videoEl.volume, videoEl.muted); } catch (e) {}
   }
 
@@ -358,29 +366,84 @@ object FeedScript {
     setPullToRefreshAllowed(!onShortsPage());
   }, { capture: true, passive: true });
 
-  // A WebView doesn't keep the screen awake during playback the way a browser
-  // does, so the display dims and eventually sleeps mid-video. Report playback
-  // state and let native hold FLAG_KEEP_SCREEN_ON only while something plays.
+  // ---------------------------------------------------------------------------
+  // Tell native what's playing: it keeps the screen awake, keeps the audio going
+  // in the background, and fills in the media notification.
+  //
   // Media events don't bubble, so these listen in the capture phase — that still
   // reaches document, and it covers <video> elements created later.
-  //
-  // Looks at every video rather than just the event's, since a feed preview
-  // pausing says nothing about the one being watched. "audible" keeps muted
-  // previews from counting as background playback.
-  function reportVideoPlaying() {
+  // ---------------------------------------------------------------------------
+
+  // The last video heard playing. Kept through a pause, so the notification goes
+  // on describing (and controlling) it rather than, say, a muted feed preview.
+  var nowPlaying = null;
+
+  function playerOf(video) {
+    var player = video.closest('.html5-video-player');
+    return player && player.getVideoData ? player : null;
+  }
+
+  // Previous/next in YouTube's own player controls; null if missing or disabled.
+  // Matched by position since their labels follow the user's language.
+  function skipButton(index) {
+    if (onShortsPage()) return null;
+    var button = document.querySelectorAll('.player-middle-controls-prev-next-button')[index];
+    return button && button.getAttribute('aria-disabled') !== 'true' ? button : null;
+  }
+
+  function describeNowPlaying() {
+    if (!nowPlaying || !nowPlaying.isConnected) return { id: '', title: '', channel: '', live: false };
+    var player = playerOf(nowPlaying);
+    var data = (player && player.getVideoData()) || {};
+    var idInUrl = /[?&]v=([\w-]{11})|\/shorts\/([\w-]{11})/.exec(location.href) || [];
+    return {
+      id: data.video_id || idInUrl[1] || idInUrl[2] || '',
+      title: data.title || document.title.replace(/ - YouTube$/, ''),
+      channel: data.author || '',
+      live: !!data.isLive || !isFinite(nowPlaying.duration)
+    };
+  }
+
+  var lastDescription = '';
+
+  function reportPlayback() {
     var playing = false;
     var audible = false;
     var videos = document.querySelectorAll('video');
     for (var i = 0; i < videos.length; i++) {
       if (videos[i].paused || videos[i].ended) continue;
       playing = true;
-      if (!videos[i].muted && videos[i].volume > 0) audible = true;
+      if (!videos[i].muted && videos[i].volume > 0) {
+        audible = true;
+        nowPlaying = videos[i];
+      }
     }
-    try { window.MyTubeNative.setVideoPlaying(playing, audible); } catch (e) {}
+    var info = describeNowPlaying();
+    var hasPrevious = !!skipButton(0);
+    var hasNext = !!skipButton(1);
+    lastDescription = [info.id, info.title, info.channel, info.live, hasPrevious, hasNext].join('|');
+    try {
+      window.MyTubeNative.setPlayback(
+        playing, audible, String(info.id), String(info.title), String(info.channel),
+        info.id ? nowPlaying.currentTime * 1000 : 0,
+        info.id && !info.live ? nowPlaying.duration * 1000 : 0,
+        info.id ? nowPlaying.playbackRate : 1,
+        hasPrevious, hasNext
+      );
+    } catch (e) {}
   }
-  ['playing', 'play', 'pause', 'ended', 'volumechange'].forEach(function(type) {
-    document.addEventListener(type, reportVideoPlaying, true);
+  ['playing', 'play', 'pause', 'ended', 'volumechange', 'seeked', 'ratechange', 'durationchange'].forEach(function(type) {
+    document.addEventListener(type, reportPlayback, true);
   });
+
+  // The title and the skip buttons can settle after the video has started,
+  // with no media event to announce it.
+  function reportIfDescriptionChanged() {
+    if (!nowPlaying) return;
+    var info = describeNowPlaying();
+    var description = [info.id, info.title, info.channel, info.live, !!skipButton(0), !!skipButton(1)].join('|');
+    if (description !== lastDescription) reportPlayback();
+  }
 
   // ---------------------------------------------------------------------------
   // Nudge playback back on after a seek.
@@ -503,7 +566,7 @@ object FeedScript {
   document.addEventListener('playing', function(e) { reportVideoAspect(e.target); }, true);
   document.addEventListener('resize', function(e) { reportVideoAspect(e.target); }, true);
 
-  // Shared by __mytubeVideoIsPortrait and __mytubeTogglePlayback below: picks
+  // Shared by __mytubeVideoIsPortrait and __mytubeControl below: picks
   // the video most likely to be "the one the user is watching" — prefers one
   // that's playing, then the largest.
   function findActiveVideo() {
@@ -529,17 +592,31 @@ object FeedScript {
     return best.videoHeight > best.videoWidth;
   };
 
-  // Called by native (PlaybackControl.toggleHandler, wired up in
-  // MainActivity) when the user taps play/pause on the media notification or
-  // a lock-screen/bluetooth media button — there's no other way for the
-  // service to reach the page's actual <video>. mediaPlaybackRequiresUserGesture
-  // is already off, so a plain play()/pause() call works fine here.
-  window.__mytubeTogglePlayback = function() {
-    try {
-      var video = findActiveVideo();
-      if (!video) return;
-      if (video.paused) { video.play(); } else { video.pause(); }
-    } catch (e) {}
+  // Called by native for the media notification, the lock screen and headset
+  // buttons; the commands are listed in PlaybackControl.kt.
+  window.__mytubeControl = function(command, value) {
+    var video = nowPlaying && nowPlaying.isConnected ? nowPlaying : findActiveVideo();
+    if (!video) return;
+    var button = null;
+    if (command === 'play') {
+      var started = video.play();
+      if (started) started.catch(function() {});
+    } else if (command === 'pause') {
+      video.pause();
+    } else if (command === 'previous') {
+      button = skipButton(0);
+    } else if (command === 'next') {
+      button = skipButton(1);
+    } else if (command === 'seekTo' || command === 'seekBy') {
+      var target = value / 1000 + (command === 'seekBy' ? video.currentTime : 0);
+      target = Math.max(0, isFinite(video.duration) ? Math.min(target, video.duration) : target);
+      // The player fetches what it needs for the new position; setting
+      // currentTime behind its back is only the fallback.
+      var player = playerOf(video);
+      if (player && player.seekTo) player.seekTo(target, true);
+      else video.currentTime = target;
+    }
+    if (button) button.click();
   };
 
   // ---------------------------------------------------------------------------
@@ -641,7 +718,10 @@ object FeedScript {
   startObserving();
 
   document.addEventListener('yt-navigate-finish', tick);
-  setInterval(tick, 1500);
+  setInterval(function() {
+    tick();
+    reportIfDescriptionChanged();
+  }, 1500);
 
   window.__mytubeApplyFilter = function() {
     readPreferences();

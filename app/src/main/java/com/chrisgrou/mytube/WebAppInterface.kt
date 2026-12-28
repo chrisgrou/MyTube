@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.Intent
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.webkit.JavascriptInterface
 
 /**
@@ -12,13 +13,13 @@ import android.webkit.JavascriptInterface
  * screen from the injected cog button, and a hook the page uses to tell native
  * code when a touch gesture starts inside one of its own nested scrollable
  * regions (a bottom sheet, a comments panel, ...) so SwipeRefreshLayout's pull
- * gesture doesn't fight with scrolling that content, plus a report of whether a
- * video is currently playing so the screen can be kept awake.
+ * gesture doesn't fight with scrolling that content, plus a report of what's
+ * playing, for keeping the screen awake and for the media notification.
  */
 class WebAppInterface(
     private val context: Context,
     private val onSetPullToRefreshAllowed: (Boolean) -> Unit,
-    private val onVideoPlayingChanged: (playing: Boolean, audible: Boolean) -> Unit,
+    private val onPlaybackChanged: (PlaybackInfo) -> Unit,
     private val onVideoAspectChanged: (isPortrait: Boolean) -> Unit,
 ) {
 
@@ -54,8 +55,25 @@ class WebAppInterface(
     }
 
     @JavascriptInterface
-    fun setVideoPlaying(playing: Boolean, audible: Boolean) {
-        mainHandler.post { onVideoPlayingChanged(playing, audible) }
+    fun setPlayback(
+        playing: Boolean,
+        audible: Boolean,
+        videoId: String,
+        title: String,
+        channel: String,
+        positionMs: Double,
+        durationMs: Double,
+        speed: Double,
+        hasPrevious: Boolean,
+        hasNext: Boolean,
+    ) {
+        val info = PlaybackInfo(
+            playing, audible, videoId, title, channel,
+            positionMs.toLong(), durationMs.toLong(), speed.toFloat(),
+            hasPrevious, hasNext,
+            reportedAt = SystemClock.elapsedRealtime(),
+        )
+        mainHandler.post { onPlaybackChanged(info) }
     }
 
     @JavascriptInterface

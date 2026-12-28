@@ -859,3 +859,23 @@ Screenshot: Short σκουρωμένο, με ορατή τη μπάρα προό
 **Τι μπήκε**: cached προτιμήσεις (πριν: 1 σύγχρονη κλήση native σε κάθε `JSON.parse`) και `tick` το
 πολύ μία φορά ανά frame. Σε συνθετικό τεστ με 600 προσθήκες στο feed: 2400 → 0 κλήσεις native,
 600 → 1 σαρώσεις, 102 → 11ms σε desktop. Στη συσκευή δεν έχει μετρηθεί.
+
+### 36. Πλήρης media ειδοποίηση (v1.12.0)
+Ροή: σελίδα → `reportPlayback()` (FeedScript) → `WebAppInterface.setPlayback` → `PlaybackInfo` →
+`MainActivity.updatePlaybackService` → `PlaybackControl.info` → `PlaybackService`. Αντίστροφα:
+κουμπί → `PlaybackControl.send(command, value)` → `window.__mytubeControl`. Οι εντολές είναι στο
+`PlaybackCommand`. Αντικατέστησε τα `setVideoPlaying`, `toggleHandler`, `__mytubeTogglePlayback`.
+- **Μόνο τα controls της ειδοποίησης δεν αρκούν**: Android 13+ τα σχεδιάζει από το
+  `PlaybackState`/metadata του session, παλαιότερα από τα actions της ειδοποίησης. Υπάρχουν και τα δύο.
+- Τίτλος/κανάλι/id: `getVideoData()` του player, με εφεδρεία URL και `document.title`. Ο τίτλος
+  μπορεί να αλλάξει χωρίς media event, γι' αυτό ελέγχεται και κάθε 1,5".
+- `nowPlaying`: το τελευταίο βίντεο που **ακούστηκε**. Μένει στην παύση, ώστε ένα βουβό preview
+  να μην πάρει τη θέση του.
+- Προηγούμενο/επόμενο: `.player-middle-controls-prev-next-button` [0]/[1] (επιβεβαιωμένο στο .mht
+  του χρήστη), με `aria-disabled`. Με θέση και όχι με label, γιατί το label αλλάζει ανά γλώσσα.
+- Thumbnail: `i.ytimg.com/vi/<id>/hq720.jpg`, αλλιώς `mqdefault.jpg`.
+- `pausedAt` ορίζεται μόνο στην πρώτη αναφορά παύσης, αλλιώς κάθε νέα αναφορά θα ανανέωνε το
+  χρονόμετρο που σταματάει το service.
+- Τα εικονίδια `ic_play` κ.λπ. είναι Material Icons (Apache 2.0).
+- Η λογική της σελίδας ελέγχθηκε σε headless Chromium με ψεύτικο player. Η εμφάνιση της
+  ειδοποίησης δεν έχει δοκιμαστεί σε συσκευή.

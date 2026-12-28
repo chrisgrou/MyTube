@@ -171,23 +171,17 @@ class MainActivity : AppCompatActivity() {
             WebAppInterface(
                 context = this,
                 onSetPullToRefreshAllowed = { allowed -> swipeRefresh.isEnabled = allowed },
-                onVideoPlayingChanged = { playing, audible ->
-                    keepScreenOn(playing)
-                    setPlaybackServiceRunning(playing && audible)
+                onPlaybackChanged = { info ->
+                    keepScreenOn(info.playing)
+                    updatePlaybackService(info)
                 },
                 onVideoAspectChanged = { isPortrait -> lastVideoIsPortrait = isPortrait },
             ),
             "MyTubeNative"
         )
 
-        // PlaybackService has no direct reference to the WebView — this is how
-        // a tap on the media notification's play/pause button (or a lock-
-        // screen/bluetooth media button) reaches the actual page.
-        PlaybackControl.toggleHandler = {
-            webView.evaluateJavascript(
-                "window.__mytubeTogglePlayback && window.__mytubeTogglePlayback();",
-                null
-            )
+        PlaybackControl.send = { command, value ->
+            webView.evaluateJavascript("window.__mytubeControl && window.__mytubeControl('$command', $value);", null)
         }
 
         // The primary injection path: runs before any of the page's own scripts,
@@ -546,9 +540,8 @@ class MainActivity : AppCompatActivity() {
      * It also marks how long the page is allowed to go on playing unseen
      * (holdPageVisible).
      *
-     * onVideoPlayingChanged(true) fires on every 'playing' event, so when the
-     * service is already running this is only a state refresh for the
-     * notification/media session.
+     * Called on every change the page reports, so while the service is already
+     * running this mostly just refreshes its notification.
      *
      * Stopping is delayed because a pause may be temporary, and much longer in
      * the background: the notification is the only way to press play again from
@@ -556,34 +549,42 @@ class MainActivity : AppCompatActivity() {
      * app is back on screen. (Unhandled, that refusal is a crash — the likely
      * reason the app was gone after a phone call that had paused a video.)
      */
-    private fun setPlaybackServiceRunning(running: Boolean) {
-        handler.removeCallbacks(stopServiceRunnable)
+    private fun updatePlaybackService(info: PlaybackInfo) {
+        val running = info.playing && info.audible
         if (!running && !playbackServiceRunning) return
 
-        val intent = Intent(this, PlaybackService::class.java).putExtra(PlaybackService.EXTRA_PLAYING, running)
+        // With nothing left to describe (the user left the video's page), keep
+        // showing what was last playing.
+        val described = if (info.videoId.isEmpty()) PlaybackControl.info else info
+        PlaybackControl.info = described.copy(playing = running)
+
+        val intent = Intent(this, PlaybackService::class.java)
         try {
             if (playbackServiceRunning) startService(intent) else ContextCompat.startForegroundService(this, intent)
         } catch (e: IllegalStateException) {
             // Not allowed from the background (Android 12+).
             DebugLog.add("MyTube[service] refused: $e")
-            return
+            if (running) return
         }
 
         if (running) {
             playbackServiceRunning = true
+            pausedAt = null
+            handler.removeCallbacks(stopServiceRunnable)
             holdPageVisible(true)
-        } else {
+        } else if (pausedAt == null) {
             pausedAt = SystemClock.elapsedRealtime()
             handler.postDelayed(stopServiceRunnable, STOP_SERVICE_DELAY_MS)
         }
     }
 
-    private var pausedAt = 0L
+    /** When playback stopped, if it has; later reports about a paused video don't move it. */
+    private var pausedAt: Long? = null
 
     private val stopServiceRunnable = object : Runnable {
         override fun run() {
             val onScreen = lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
-            val pausedFor = SystemClock.elapsedRealtime() - pausedAt
+            val pausedFor = SystemClock.elapsedRealtime() - (pausedAt ?: return)
             if (onScreen || pausedFor >= STOP_SERVICE_DELAY_BACKGROUND_MS) {
                 stopPlaybackService()
             } else {
@@ -594,6 +595,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun stopPlaybackService() {
         playbackServiceRunning = false
+        pausedAt = null
         holdPageVisible(false)
         stopService(Intent(this, PlaybackService::class.java))
     }
@@ -764,14 +766,14 @@ class MainActivity : AppCompatActivity() {
 
     override fun onDestroy() {
         // Stop immediately here rather than going through the debounced
-        // setPlaybackServiceRunning(false) — the Activity is actually going
+        // updatePlaybackService — the Activity is actually going
         // away, so there's no "might resume in a few seconds" case to
         // protect against, and a pending delayed stop would otherwise try to
         // touch a Service after this Activity (and its Handler's use of it)
         // is gone.
         handler.removeCallbacksAndMessages(null)
         stopPlaybackService()
-        PlaybackControl.toggleHandler = null
+        PlaybackControl.send = null
         (webView.parent as? ViewGroup)?.removeView(webView)
         webView.destroy()
         super.onDestroy()
