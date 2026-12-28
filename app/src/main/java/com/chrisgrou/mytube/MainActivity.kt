@@ -99,11 +99,15 @@ class MainActivity : AppCompatActivity() {
     /** Whether the fallback for a failed fullscreen-on-rotation is showing. */
     private var autoLandscapeActive = false
 
+    /** Hides the page between turning the phone sideways and fullscreen. */
+    private var rotationCover: View? = null
+    private val removeRotationCover = Runnable { hideRotationCover() }
+
     /** Fullscreen entered with the phone already sideways: turning it back leaves it. */
     private var fullscreenFollowsRotation = false
 
     private var lastOrientation = Configuration.ORIENTATION_UNDEFINED
-    private var rotationAttempts = 0
+    private var rotatedAt = 0L
     private var rotationTaps = 0
     private val rotationFullscreenRunnable = Runnable { attemptFullscreenAfterRotation() }
 
@@ -355,6 +359,8 @@ class MainActivity : AppCompatActivity() {
         return true
     }
 
+    private fun isOnVideoPage() = webView.url?.let { Uri.parse(it).path } == "/watch"
+
     private fun videoIdOnPage(): String? = VIDEO_ID_IN_URL.find(webView.url ?: "")?.groupValues?.get(1)
 
     private fun controlPage(command: String, value: Long = 0) {
@@ -491,6 +497,11 @@ class MainActivity : AppCompatActivity() {
                 ViewGroup.LayoutParams.MATCH_PARENT
             )
         )
+        rotationCover?.let { cover ->
+            cover.bringToFront()
+            handler.removeCallbacks(removeRotationCover)
+            handler.postDelayed(removeRotationCover, ROTATION_COVER_LINGER_MS)
+        }
         // Deliberately NOT hiding the WebView (no visibility = View.GONE here):
         // the opaque fullscreen container already covers it completely, and
         // marking the WebView not-shown makes Chromium treat its page as
@@ -590,10 +601,15 @@ class MainActivity : AppCompatActivity() {
         private const val KEEP_PAGE_PAUSED_MS = 15_000L
         private val VIDEO_ID_IN_URL = Regex("(?:/watch\\?(?:.*&)?v=|/shorts/)([\\w-]{11})")
 
-        private const val ROTATION_RETRY_MS = 400L
-        private const val ROTATION_MAX_ATTEMPTS = 25
+        /** Between asking the page whether it's ready. */
+        private const val ROTATION_POLL_MS = 60L
+        /** What a touch gets to bring about fullscreen, before the next one. */
+        private const val ROTATION_TAP_MS = 400L
         private const val ROTATION_MAX_TAPS = 3
-        private const val ROTATION_FALLBACK_ATTEMPT = 5
+        private const val ROTATION_FALLBACK_MS = 2_000L
+        private const val ROTATION_GIVE_UP_MS = 10_000L
+        /** For the page to lay itself out in fullscreen. */
+        private const val ROTATION_COVER_LINGER_MS = 200L
 
         // Hosts (and their subdomains) that stay inside the WebView — the
         // app's own navigation (youtube.com itself) and Google's sign-in flow
@@ -737,10 +753,12 @@ class MainActivity : AppCompatActivity() {
             return
         }
         if (isLandscape()) {
-            rotationAttempts = 0
+            rotatedAt = SystemClock.uptimeMillis()
             rotationTaps = 0
-            handler.postDelayed(rotationFullscreenRunnable, ROTATION_RETRY_MS)
+            if (isOnVideoPage() && lastVideoIsPortrait != true) showRotationCover()
+            handler.postDelayed(rotationFullscreenRunnable, ROTATION_POLL_MS)
         } else {
+            hideRotationCover()
             setAutoLandscape(false)
         }
     }
@@ -756,9 +774,12 @@ class MainActivity : AppCompatActivity() {
      */
     private fun attemptFullscreenAfterRotation() {
         if (customView != null || !isLandscape()) return
-        rotationAttempts++
+        val elapsed = SystemClock.uptimeMillis() - rotatedAt
         val outOfTaps = rotationTaps == ROTATION_MAX_TAPS
-        if (outOfTaps || rotationAttempts == ROTATION_FALLBACK_ATTEMPT) setAutoLandscape(true)
+        if (outOfTaps || elapsed >= ROTATION_FALLBACK_MS) {
+            setAutoLandscape(true)
+            hideRotationCover()
+        }
         if (outOfTaps) return
 
         webView.evaluateJavascript(
@@ -766,17 +787,52 @@ class MainActivity : AppCompatActivity() {
         ) { result ->
             if (customView != null || !isLandscape()) return@evaluateJavascript
             val state = result.trim('"')
-            DebugLog.add("MyTube[rotate] attempt=$rotationAttempts taps=$rotationTaps state=$state")
-            if (state == "skip") return@evaluateJavascript
+            if (state != "wait") DebugLog.add("MyTube[rotate] after=${elapsed}ms taps=$rotationTaps state=$state")
+            if (state == "skip") {
+                hideRotationCover()
+                return@evaluateJavascript
+            }
             if (state == "armed") {
                 lastVideoIsPortrait = false
                 rotationTaps++
                 sendTouchToPage()
             }
-            if (rotationAttempts < ROTATION_MAX_ATTEMPTS) {
-                handler.postDelayed(rotationFullscreenRunnable, ROTATION_RETRY_MS)
+            if (elapsed < ROTATION_GIVE_UP_MS) {
+                val pause = when {
+                    state == "armed" -> ROTATION_TAP_MS
+                    elapsed < ROTATION_FALLBACK_MS -> ROTATION_POLL_MS
+                    else -> ROTATION_TAP_MS
+                }
+                handler.postDelayed(rotationFullscreenRunnable, pause)
             }
         }
+    }
+
+    /**
+     * Sideways, YouTube first lays the page out with a column next to the video,
+     * which would flash by on the way to fullscreen. In place before the first
+     * sideways frame, so what's seen is black and then the video.
+     */
+    private fun showRotationCover() {
+        hideRotationCover()
+        val cover = View(this).apply {
+            setBackgroundColor(Color.BLACK)
+            // A touch meant for the video mustn't land on the page underneath.
+            isClickable = true
+        }
+        (window.decorView as FrameLayout).addView(
+            cover,
+            FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+        )
+        rotationCover = cover
+        // Whatever happens to the page, it doesn't stay black.
+        handler.postDelayed(removeRotationCover, ROTATION_FALLBACK_MS + ROTATION_TAP_MS)
+    }
+
+    private fun hideRotationCover() {
+        handler.removeCallbacks(removeRotationCover)
+        rotationCover?.let { (window.decorView as FrameLayout).removeView(it) }
+        rotationCover = null
     }
 
     /** A real touch, as opposed to a script click(): it carries user activation. */
