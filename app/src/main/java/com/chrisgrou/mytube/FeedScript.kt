@@ -529,7 +529,8 @@ object FeedScript {
   // Comments, wherever they open. The name stands out and is next to its date, with
   // the text clear of it; a press on the name is handled further down.
   var COMMENTS_CSS = (function() {
-    var part = '.YtmCommentRenderer';
+    // With html, to win over YouTube's own rules, which can load after these.
+    var part = 'html .YtmCommentRenderer';
     var thread = '.YtmCommentThreadRendererHost';
     // YouTube has a layout with replies under replies too, with lines to draw between them.
     var flat = thread + ':not(.YtmCommentThreadRendererSubThreadsEnabled)';
@@ -658,9 +659,11 @@ object FeedScript {
   // text are what is left.
   // ---------------------------------------------------------------------------
   var MAX_REQUESTS_AT_ONCE = 4;
+  var MAX_COMMENT_PAGES = 4;
   var replyIds = {};       // replyKey(author, text) -> comment id
   var replyParents = {};   // comment id -> id of the comment it answers
   var replyPages = {};     // id of a top comment -> { queue, seen, busy } of pages to ask for
+  var desktopComments = null; // { videoId, token of the next page, pages, threads by id }
   var desktopFailures = 0;
 
   function replyKey(author, text) {
@@ -672,19 +675,13 @@ object FeedScript {
     return ((text || {}).runs || []).map(function(run) { return run.text || ''; }).join('');
   }
 
-  // What the mobile page gets: the page of replies of each comment, and their ids.
+  // The mobile page doesn't show the ids, only gets them.
   function readComments(endpoints) {
     try {
       endpoints.forEach(function(endpoint) {
         var action = endpoint.appendContinuationItemsAction || endpoint.reloadContinuationItemsCommand || {};
         var under = null;
         (action.continuationItems || []).forEach(function(item) {
-          var thread = item.commentThreadRenderer;
-          var comment = thread && thread.comment && thread.comment.commentRenderer;
-          if (comment && thread.replies) {
-            var token = findToken(thread.replies);
-            if (token) replyPages[comment.commentId] = { queue: [{ token: token, parent: comment.commentId }], seen: {}, busy: false };
-          }
           var reply = item.commentRenderer;
           if (reply && reply.commentId && reply.commentId.indexOf('.') > 0) {
             replyIds[replyKey(runsText(reply.authorText), runsText(reply.contentText))] = reply.commentId;
@@ -707,29 +704,101 @@ object FeedScript {
   }
 
   function askDesktop(topId) {
-    var pages = replyPages[topId];
-    if (!threadedReplies || !pages || pages.busy || desktopFailures > 1 || !signInCookie()) return;
+    if (!threadedReplies || desktopFailures > 1 || !signInCookie()) return;
+    var pages = replyPages[topId] = replyPages[topId] || { queue: null, seen: {}, busy: false };
+    if (pages.busy) return;
     pages.busy = true;
     var left = MAX_REQUESTS_AT_ONCE;
-    (function next() {
-      var page = left-- > 0 && pages.queue.shift();
-      if (!page) {
-        pages.busy = false;
+    function next() {
+      var page = pages.queue.shift();
+      if (!page) return;
+      if (pages.seen[page.token]) return next();
+      if (left-- <= 0) {
+        pages.queue.unshift(page);
         return;
       }
-      if (pages.seen[page.token]) return next();
       pages.seen[page.token] = true;
-      requestAsDesktop(page.token).then(function(response) {
-        var found = readDesktopReplies(response, page.parent, pages);
-        window.MyTubeNative.logDebug('MyTube[thread] ' + origStringify(found));
+      return requestAsDesktop({ continuation: page.token }).then(function(response) {
+        logThread('replies', readDesktopReplies(response.onResponseReceivedEndpoints, page.parent, pages), response);
         applyReplies();
-        next();
-      }).catch(function(e) {
-        desktopFailures++;
-        pages.busy = false;
-        try { window.MyTubeNative.logDebug('MyTube[thread] failed: ' + String(e && e.message || e).slice(0, 100)); } catch (ignored) {}
+        return next();
       });
-    })();
+    }
+    var ready = pages.queue ? Promise.resolve() : findDesktopThread(topId).then(function(thread) {
+      pages.queue = [];
+      if (thread) logThread('thread', readDesktopReplies(thread.replies, topId, pages));
+    });
+    ready.then(next).catch(function(e) {
+      desktopFailures++;
+      logThread('failed', String(e && e.message || e).slice(0, 100));
+    }).then(function() { pages.busy = false; });
+  }
+
+  function logThread(what, found, response) {
+    try {
+      var signedIn = response && /"key":"logged_in","value":"(\d)"/.exec(origStringify(response.responseContext || {}));
+      window.MyTubeNative.logDebug('MyTube[thread] ' + what + ' ' + origStringify(found) + (signedIn ? ' signedIn=' + signedIn[1] : ''));
+    } catch (e) {}
+  }
+
+  /**
+   * A comment as the desktop page gets it. Only what hangs from it leads to replies
+   * under replies: with what the mobile page has for its replies, even the desktop
+   * page is told of them all in a row.
+   */
+  function findDesktopThread(topId) {
+    var videoId = new URLSearchParams(location.search).get('v') || (/^\/shorts\/([\w-]+)/.exec(location.pathname) || [])[1];
+    if (!videoId) return Promise.resolve(null);
+    if (!desktopComments || desktopComments.videoId !== videoId) {
+      desktopComments = { videoId: videoId, token: null, pages: 0, threads: {} };
+    }
+    var comments = desktopComments;
+    function look() {
+      if (comments.threads[topId]) return comments.threads[topId];
+      if (comments.pages && !comments.token || comments.pages >= MAX_COMMENT_PAGES) {
+        logThread('not found', { pages: comments.pages, threads: Object.keys(comments.threads).length });
+        return null;
+      }
+      var first = comments.token ? Promise.resolve() : requestAsDesktop({ videoId: videoId }).then(function(response) {
+        comments.token = findToken(findSection(response));
+        if (!comments.token) throw new Error('no comments section');
+      });
+      return first.then(function() { return requestAsDesktop({ continuation: comments.token }); }).then(function(response) {
+        comments.pages++;
+        comments.token = null;
+        (response.onResponseReceivedEndpoints || []).forEach(function(endpoint) {
+          var action = endpoint.appendContinuationItemsAction || endpoint.reloadContinuationItemsCommand || {};
+          (action.continuationItems || []).forEach(function(item) {
+            var thread = item.commentThreadRenderer;
+            if (thread) comments.threads[commentIdIn(thread.commentViewModel || thread.comment)] = thread;
+            if (item.continuationItemRenderer) comments.token = findToken(item);
+          });
+        });
+        logThread('comments', Object.keys(comments.threads).length, response);
+        return look();
+      });
+    }
+    return Promise.resolve(look());
+  }
+
+  function findSection(value) {
+    if (!value || typeof value !== 'object') return null;
+    if (value.sectionIdentifier === 'comment-item-section') return value;
+    for (var key in value) {
+      var section = findSection(value[key]);
+      if (section) return section;
+    }
+    return null;
+  }
+
+  function commentIdIn(value) {
+    if (!value || typeof value !== 'object') return null;
+    if (typeof value.commentId === 'string') return value.commentId;
+    for (var key in value) {
+      var id = commentIdIn(value[key]);
+      if (id) return id;
+    }
+    return null;
   }
 
   function signInCookie() {
@@ -737,9 +806,10 @@ object FeedScript {
     return match && match[1];
   }
 
-  function requestAsDesktop(token) {
+  function requestAsDesktop(what) {
     var config = function(name) { return window.ytcfg && window.ytcfg.get ? window.ytcfg.get(name) : undefined; };
     var client = (config('INNERTUBE_CONTEXT') || {}).client || {};
+    var version = config('INNERTUBE_CLIENT_VERSION') || client.clientVersion;
     var now = Math.floor(Date.now() / 1000);
     var secret = new TextEncoder().encode(now + ' ' + signInCookie() + ' ' + location.origin);
     return crypto.subtle.digest('SHA-1', secret).then(function(hash) {
@@ -748,6 +818,8 @@ object FeedScript {
         'Content-Type': 'application/json',
         'Authorization': 'SAPISIDHASH ' + now + '_' + hex,
         'X-Origin': location.origin,
+        'X-Youtube-Client-Name': '1',
+        'X-Youtube-Client-Version': version,
         'X-Goog-AuthUser': String(config('SESSION_INDEX') || 0)
       };
       if (config('DELEGATED_SESSION_ID')) headers['X-Goog-PageId'] = config('DELEGATED_SESSION_ID');
@@ -755,14 +827,14 @@ object FeedScript {
         method: 'POST',
         credentials: 'same-origin',
         headers: headers,
-        body: origStringify({
+        body: origStringify(Object.assign({
           context: { client: {
             clientName: 'WEB',
-            clientVersion: config('INNERTUBE_CLIENT_VERSION') || client.clientVersion,
+            clientVersion: version,
+            platform: 'DESKTOP',
             hl: client.hl, gl: client.gl, visitorData: client.visitorData
-          } },
-          continuation: token
-        })
+          } }
+        }, what))
       });
     }).then(function(response) {
       if (!response.ok) throw new Error('http ' + response.status);
@@ -771,7 +843,7 @@ object FeedScript {
   }
 
   /** Notes who each reply is for, and the pages that are still to be asked for. */
-  function readDesktopReplies(response, parent, pages) {
+  function readDesktopReplies(replies, parent, pages) {
     var found = { replies: 0, nested: 0, more: 0, keys: '' };
     function note(id, under) {
       if (!id || id === under) return;
@@ -779,25 +851,16 @@ object FeedScript {
       if (under.indexOf('.') > 0) found.nested++;
       replyParents[id] = under;
     }
-    function idOf(value) {
-      if (!value || typeof value !== 'object') return null;
-      if (typeof value.commentId === 'string') return value.commentId;
-      for (var key in value) {
-        var id = idOf(value[key]);
-        if (id) return id;
-      }
-      return null;
-    }
     (function walk(value, under) {
       if (!value || typeof value !== 'object') return;
       if (value.commentThreadRenderer) {
         var thread = value.commentThreadRenderer;
-        var id = idOf(thread.commentViewModel || thread.comment);
+        var id = commentIdIn(thread.commentViewModel || thread.comment);
         note(id, under);
         if (!found.keys && thread.replies) found.keys = Object.keys(thread).join() + ';' + Object.keys(thread.replies.commentRepliesRenderer || thread.replies).join();
         walk(thread.replies, id || under);
       } else if (value.commentViewModel || value.commentRenderer) {
-        note(idOf(value.commentViewModel || value.commentRenderer), under);
+        note(commentIdIn(value.commentViewModel || value.commentRenderer), under);
       } else if (value.continuationItemRenderer) {
         var token = findToken(value.continuationItemRenderer);
         if (token && !pages.seen[token]) {
@@ -807,7 +870,7 @@ object FeedScript {
       } else {
         for (var key in value) walk(value[key], under);
       }
-    })(response.onResponseReceivedEndpoints, parent);
+    })(replies, parent);
     return found;
   }
 
