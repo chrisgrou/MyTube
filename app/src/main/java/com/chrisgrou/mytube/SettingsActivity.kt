@@ -16,6 +16,7 @@ import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.lifecycleScope
+import com.chrisgrou.mytube.cast.showTvPairingDialog
 import com.chrisgrou.mytube.update.UpdateChecker
 import com.chrisgrou.mytube.update.UpdateInfo
 import com.chrisgrou.mytube.update.UpdateInstaller
@@ -32,6 +33,7 @@ class SettingsActivity : AppCompatActivity() {
     private lateinit var switchFilter: SwitchMaterial
     private lateinit var switchBlockAds: SwitchMaterial
     private lateinit var buttonVideoQuality: Button
+    private lateinit var buttonTv: Button
     private lateinit var textCurrentVersion: TextView
     private lateinit var buttonCheckUpdates: Button
     private lateinit var textUpdateStatus: TextView
@@ -73,6 +75,10 @@ class SettingsActivity : AppCompatActivity() {
 
         updateVideoQualityButtonLabel()
         buttonVideoQuality.setOnClickListener { showVideoQualityPicker() }
+
+        buttonTv = findViewById(R.id.buttonTv)
+        updateTvButtonLabel()
+        buttonTv.setOnClickListener { if (prefs.tv == null) pairTv() else showTvOptions() }
 
         textCurrentVersion.text = getString(
             R.string.current_version,
@@ -176,6 +182,29 @@ class SettingsActivity : AppCompatActivity() {
                 prefs.videoQuality = options[which].id
                 updateVideoQualityButtonLabel()
                 dialog.dismiss()
+            }
+            .setNegativeButton(android.R.string.cancel, null)
+            .show()
+    }
+
+    private fun updateTvButtonLabel() {
+        val tv = prefs.tv
+        buttonTv.text = if (tv == null) getString(R.string.tv_pair_title) else getString(R.string.pref_tv_button, tv.name)
+    }
+
+    private fun pairTv() = showTvPairingDialog(this) { updateTvButtonLabel() }
+
+    private fun showTvOptions() {
+        val options = arrayOf(getString(R.string.pref_tv_replace), getString(R.string.pref_tv_forget))
+        AlertDialog.Builder(this)
+            .setTitle(prefs.tv?.name)
+            .setItems(options) { _, which ->
+                if (which == 0) {
+                    pairTv()
+                } else {
+                    prefs.tv = null
+                    updateTvButtonLabel()
+                }
             }
             .setNegativeButton(android.R.string.cancel, null)
             .show()

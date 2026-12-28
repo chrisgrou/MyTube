@@ -14,6 +14,29 @@
     <string name="pref_quality_summary">Επιλέγεται αυτόματα σε κάθε βίντεο που ανοίγεις. "Αυτόματη" αφήνει το YouTube να διαλέξει.</string>
     <string name="pref_quality_button">Ποιότητα: %1$s</string>
 
+    <string name="pref_tv_title">Αναπαραγωγή σε TV</string>
+    <string name="pref_tv_summary">Στέλνει το βίντεο στο SmartTube ή στο YouTube της τηλεόρασης, με το κουμπί Cast στη σελίδα κάθε βίντεο.</string>
+    <string name="pref_tv_button">TV: %1$s</string>
+    <string name="pref_tv_replace">Σύνδεση άλλης TV</string>
+    <string name="pref_tv_forget">Αφαίρεση</string>
+
+    <string name="tv_pair_title">Σύνδεση TV με κωδικό</string>
+    <string name="tv_pair_instructions">Στην τηλεόραση, άνοιξε SmartTube → Ρυθμίσεις → Απομακρυσμένος έλεγχος (Remote control) και γράψε εδώ τον κωδικό που δείχνει.</string>
+    <string name="tv_pair_hint">Κωδικός TV</string>
+    <string name="tv_pair_action">Σύνδεση</string>
+    <string name="tv_pair_wrong_code">Καμία TV δεν έχει αυτόν τον κωδικό</string>
+    <string name="tv_pair_failed">Δεν υπάρχει σύνδεση με το YouTube</string>
+
+    <string name="cast_button">Αναπαραγωγή στην TV</string>
+    <string name="cast_connecting">Σύνδεση με %1$s…</string>
+    <string name="cast_playing_on">Παίζει στην TV: %1$s</string>
+    <string name="cast_continue_here">Συνέχεια στο κινητό</string>
+    <string name="cast_play_this">Παίξε αυτό το βίντεο στην TV</string>
+    <string name="cast_disconnect">Αποσύνδεση από την TV</string>
+    <string name="cast_not_answering">Η TV δεν απάντησε ακόμα. Είναι ανοιχτό το SmartTube;</string>
+    <string name="cast_tv_closed">Το SmartTube δεν είναι ανοιχτό στην TV.</string>
+    <string name="cast_failed">Χάθηκε η σύνδεση με την TV.</string>
+
     <string name="section_updates">Ενημερώσεις εφαρμογής</string>
     <string name="current_version">Τρέχουσα έκδοση: %1$s</string>
     <string name="check_updates">Έλεγχος για ενημερώσεις</string>

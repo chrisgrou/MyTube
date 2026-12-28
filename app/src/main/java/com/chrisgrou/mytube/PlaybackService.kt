@@ -9,6 +9,7 @@ import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.media.AudioManager
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
@@ -20,6 +21,7 @@ import android.support.v4.media.session.PlaybackStateCompat
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import androidx.core.app.NotificationCompat
+import androidx.media.VolumeProviderCompat
 import androidx.media.app.NotificationCompat.MediaStyle
 import androidx.media.utils.MediaConstants
 import okhttp3.OkHttpClient
@@ -47,8 +49,8 @@ import kotlin.concurrent.thread
  * WebView's own focus handling, so this service doesn't need to duplicate it.
  *
  * Shows what's playing, with its thumbnail and controls, as a media notification.
- * The page is the source of everything on it and carries out every button press;
- * this service reaches it through PlaybackControl.
+ * The page, or the TV while casting, is the source of everything on it and
+ * carries out every button press; this service reaches it through PlaybackControl.
  *
  * Android 13+ draws the media controls from the session's metadata and playback
  * state and ignores the notification's own actions; older versions do the
@@ -68,7 +70,8 @@ class PlaybackService : Service() {
         PLAY(PlaybackCommand.PLAY, 0, R.drawable.ic_play, R.string.playback_action_play),
         PAUSE(PlaybackCommand.PAUSE, 0, R.drawable.ic_pause, R.string.playback_action_pause),
         FORWARD(PlaybackCommand.SEEK_BY, SEEK_STEP_MS, R.drawable.ic_forward_10, R.string.playback_action_forward),
-        NEXT(PlaybackCommand.NEXT, 0, R.drawable.ic_skip_next, R.string.playback_action_next);
+        NEXT(PlaybackCommand.NEXT, 0, R.drawable.ic_skip_next, R.string.playback_action_next),
+        DISCONNECT(PlaybackCommand.DISCONNECT, 0, R.drawable.ic_close, R.string.cast_disconnect);
 
         fun press() = send(command, value)
     }
@@ -80,6 +83,9 @@ class PlaybackService : Service() {
     /** The video [artwork] belongs to, or is being downloaded for. */
     private var artworkVideoId = ""
     private var artwork: Bitmap? = null
+
+    /** Takes over the volume buttons while casting. */
+    private var tvVolume: VolumeProviderCompat? = null
 
     override fun onCreate() {
         super.onCreate()
@@ -131,6 +137,7 @@ class PlaybackService : Service() {
     private fun show(info: PlaybackInfo) {
         mediaSession.setMetadata(metadataFor(info))
         mediaSession.setPlaybackState(playbackStateFor(info))
+        routeVolumeButtons(info)
         val notification = buildNotification(info)
         // Android 14 (API 34) requires the foreground service type on the call
         // itself, matching the one declared in the manifest, not just the latter.
@@ -141,10 +148,37 @@ class PlaybackService : Service() {
         }
     }
 
+    private fun routeVolumeButtons(info: PlaybackInfo) {
+        if (info.tvName.isEmpty()) {
+            if (tvVolume != null) mediaSession.setPlaybackToLocal(AudioManager.STREAM_MUSIC)
+            tvVolume = null
+            return
+        }
+        val provider = tvVolume ?: TvVolume().also {
+            mediaSession.setPlaybackToRemote(it)
+            tvVolume = it
+        }
+        provider.currentVolume = info.tvVolume
+    }
+
+    private class TvVolume : VolumeProviderCompat(VOLUME_CONTROL_RELATIVE, 100, 0) {
+        /** [direction] is 1 or -1, and 0 when the button is released. */
+        override fun onAdjustVolume(direction: Int) {
+            if (direction != 0) send(PlaybackCommand.VOLUME_BY, direction * TV_VOLUME_STEP)
+        }
+    }
+
+    /** The buttons besides play and skip. A TV can be seeked with the bar; ±10 makes room for leaving it. */
+    private fun extraControlsFor(info: PlaybackInfo): List<Control> = when {
+        info.tvName.isNotEmpty() -> listOf(Control.DISCONNECT)
+        info.durationMs > 0 -> listOf(Control.REWIND, Control.FORWARD)
+        else -> emptyList()
+    }
+
     private fun metadataFor(info: PlaybackInfo): MediaMetadataCompat =
         MediaMetadataCompat.Builder()
             .putString(MediaMetadataCompat.METADATA_KEY_TITLE, titleOf(info))
-            .putString(MediaMetadataCompat.METADATA_KEY_ARTIST, info.channel)
+            .putString(MediaMetadataCompat.METADATA_KEY_ARTIST, subtitleOf(info))
             .putLong(MediaMetadataCompat.METADATA_KEY_DURATION, if (info.durationMs > 0) info.durationMs else -1)
             .putBitmap(MediaMetadataCompat.METADATA_KEY_ALBUM_ART, artwork)
             .build()
@@ -156,11 +190,9 @@ class PlaybackService : Service() {
         if (info.hasNext) actions = actions or PlaybackStateCompat.ACTION_SKIP_TO_NEXT
 
         val builder = PlaybackStateCompat.Builder()
-        if (info.durationMs > 0) {
-            actions = actions or PlaybackStateCompat.ACTION_SEEK_TO
-            for (control in listOf(Control.REWIND, Control.FORWARD)) {
-                builder.addCustomAction(control.name, getString(control.label), control.icon)
-            }
+        if (info.durationMs > 0) actions = actions or PlaybackStateCompat.ACTION_SEEK_TO
+        for (control in extraControlsFor(info)) {
+            builder.addCustomAction(control.name, getString(control.label), control.icon)
         }
         return builder
             .setActions(actions)
@@ -176,13 +208,14 @@ class PlaybackService : Service() {
     private fun buildNotification(info: PlaybackInfo): Notification {
         createNotificationChannelIfNeeded()
 
-        val seekable = info.durationMs > 0
+        val extra = extraControlsFor(info)
         val controls = listOfNotNull(
             Control.PREVIOUS.takeIf { info.hasPrevious },
-            Control.REWIND.takeIf { seekable },
+            Control.REWIND.takeIf { it in extra },
             if (info.playing) Control.PAUSE else Control.PLAY,
-            Control.FORWARD.takeIf { seekable },
+            Control.FORWARD.takeIf { it in extra },
             Control.NEXT.takeIf { info.hasNext },
+            Control.DISCONNECT.takeIf { it in extra },
         )
         val compact = controls.indices.filter {
             controls[it] != Control.PREVIOUS && controls[it] != Control.NEXT
@@ -197,7 +230,7 @@ class PlaybackService : Service() {
         val builder = NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_play)
             .setContentTitle(titleOf(info))
-            .setContentText(info.channel)
+            .setContentText(subtitleOf(info))
             .setLargeIcon(artwork)
             .setContentIntent(openApp)
             .setStyle(
@@ -222,6 +255,9 @@ class PlaybackService : Service() {
     }
 
     private fun titleOf(info: PlaybackInfo) = info.title.ifEmpty { getString(R.string.app_name) }
+
+    private fun subtitleOf(info: PlaybackInfo) =
+        listOf(info.tvName, info.channel).filter { it.isNotEmpty() }.joinToString(" · ")
 
     /** Downloads the video's thumbnail, unless it's already here, and shows it when it arrives. */
     private fun loadArtwork(videoId: String) {
@@ -269,6 +305,7 @@ class PlaybackService : Service() {
         const val CHANNEL_ID = "playback"
         const val NOTIFICATION_ID = 1
         const val SEEK_STEP_MS = 10_000L
+        const val TV_VOLUME_STEP = 5L
 
         val VIDEO_ID = Regex("[\\w-]{11}")
 

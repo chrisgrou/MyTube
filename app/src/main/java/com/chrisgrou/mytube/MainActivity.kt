@@ -2,6 +2,7 @@ package com.chrisgrou.mytube
 
 import android.Manifest
 import android.annotation.SuppressLint
+import android.app.AlertDialog
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.content.pm.ActivityInfo
@@ -36,6 +37,7 @@ import android.widget.FrameLayout
 import android.widget.ImageButton
 import android.widget.ProgressBar
 import android.widget.TextView
+import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
@@ -47,6 +49,9 @@ import androidx.lifecycle.Lifecycle
 import androidx.swiperefreshlayout.widget.SwipeRefreshLayout
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
+import com.chrisgrou.mytube.cast.TvCast
+import com.chrisgrou.mytube.cast.fetchTitleAndChannel
+import com.chrisgrou.mytube.cast.showTvPairingDialog
 import java.util.Locale
 import kotlin.math.roundToInt
 
@@ -66,6 +71,17 @@ class MainActivity : AppCompatActivity() {
     private var customViewCallback: WebChromeClient.CustomViewCallback? = null
     private var fullscreenContainer: PlayerGestureLayout? = null
     private lateinit var buttonSettings: ImageButton
+    private lateinit var buttonCast: ImageButton
+
+    private lateinit var tvCast: TvCast
+
+    /** The page's last report, whatever a TV may be playing meanwhile. */
+    private var pageInfo = PlaybackInfo()
+
+    /** Until this time, the page isn't allowed to start the video we've just sent to the TV. */
+    private var keepPagePausedUntil = 0L
+
+    private var keyboardOpen = false
 
     /**
      * Stream volume is coarse (typically 0..15), so a small drag would round to
@@ -133,6 +149,17 @@ class MainActivity : AppCompatActivity() {
         buttonSettings.setOnClickListener {
             startActivity(Intent(this, SettingsActivity::class.java))
         }
+        buttonCast = findViewById(R.id.buttonCast)
+        buttonCast.visibility = View.GONE
+        buttonCast.setOnClickListener { onCastButtonPressed() }
+        tvCast = TvCast(
+            deviceName = Build.MODEL,
+            deviceId = Prefs(this).castDeviceId,
+            mainThread = ContextCompat.getMainExecutor(this),
+            clock = SystemClock::elapsedRealtime,
+            describeVideo = ::fetchTitleAndChannel,
+            listener = castListener,
+        )
 
         swipeRefresh.setColorSchemeResources(R.color.youtube_red)
         swipeRefresh.setOnRefreshListener { webView.reload() }
@@ -148,6 +175,8 @@ class MainActivity : AppCompatActivity() {
         ViewCompat.setOnApplyWindowInsetsListener(rootContainer) { view, insets ->
             val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
             view.setPadding(bars.left, bars.top, bars.right, bars.bottom)
+            keyboardOpen = insets.isVisible(WindowInsetsCompat.Type.ime())
+            updateNativeButtons()
             WindowInsetsCompat.CONSUMED
         }
         ViewCompat.requestApplyInsets(rootContainer)
@@ -171,17 +200,14 @@ class MainActivity : AppCompatActivity() {
             WebAppInterface(
                 context = this,
                 onSetPullToRefreshAllowed = { allowed -> swipeRefresh.isEnabled = allowed },
-                onPlaybackChanged = { info ->
-                    keepScreenOn(info.playing)
-                    updatePlaybackService(info)
-                },
+                onPlaybackChanged = ::onPageReport,
                 onVideoAspectChanged = { isPortrait -> lastVideoIsPortrait = isPortrait },
             ),
             "MyTubeNative"
         )
 
         PlaybackControl.send = { command, value ->
-            webView.evaluateJavascript("window.__mytubeControl && window.__mytubeControl('$command', $value);", null)
+            if (tvCast.info != null) tvCast.control(command, value) else controlPage(command, value)
         }
 
         // The primary injection path: runs before any of the page's own scripts,
@@ -234,7 +260,7 @@ class MainActivity : AppCompatActivity() {
                 view.evaluateJavascript(FeedScript.SCRIPT, null)
                 swipeRefresh.isRefreshing = false
                 swipeRefresh.isEnabled = true
-                updateSettingsButtonVisibility(url)
+                updateNativeButtons()
             }
 
             // YouTube navigates to its own Settings page (and elsewhere) mostly via
@@ -242,7 +268,7 @@ class MainActivity : AppCompatActivity() {
             // misses it — this fires on both kinds of navigation.
             override fun doUpdateVisitedHistory(view: WebView, url: String?, isReload: Boolean) {
                 super.doUpdateVisitedHistory(view, url, isReload)
-                updateSettingsButtonVisibility(url)
+                updateNativeButtons()
             }
         }
 
@@ -301,17 +327,122 @@ class MainActivity : AppCompatActivity() {
     }
 
     /**
-     * Only shown on YouTube's own Settings page — elsewhere it would just be
-     * another floating button competing with the feed. Driven purely by the
-     * WebView's current URL, so it doesn't depend on anything about the page's
-     * DOM (unlike three earlier, all failed, attempts to inject a row into that
-     * page — see FeedScript.kt's git history).
+     * The Settings button is only shown on YouTube's own Settings page —
+     * elsewhere it would just be another floating button competing with the
+     * feed — and the Cast button on the page of a video, in the free space of
+     * YouTube's header (so not when that's hidden, or taken up by the search box).
+     *
+     * Driven purely by the WebView's current URL, so it doesn't depend on
+     * anything about the page's DOM (unlike three earlier, all failed, attempts
+     * to inject a row into the Settings page — see FeedScript.kt's git history).
      */
-    private fun updateSettingsButtonVisibility(url: String?) {
-        val path = url?.let { Uri.parse(it).path }
+    private fun updateNativeButtons() {
+        val path = webView.url?.let { Uri.parse(it).path }
         buttonSettings.visibility =
             if (path == SETTINGS_PAGE_PATH) View.VISIBLE else View.GONE
+
+        val showCast = videoIdOnPage() != null && !keyboardOpen && !autoLandscapeActive
+        buttonCast.visibility = if (showCast) View.VISIBLE else View.GONE
+        buttonCast.setImageResource(if (tvCast.info != null) R.drawable.ic_cast_connected else R.drawable.ic_cast)
     }
+
+    private fun videoIdOnPage(): String? = VIDEO_ID_IN_URL.find(webView.url ?: "")?.groupValues?.get(1)
+
+    private fun controlPage(command: String, value: Long = 0) {
+        webView.evaluateJavascript("window.__mytubeControl && window.__mytubeControl('$command', $value);", null)
+    }
+
+    private fun onPageReport(info: PlaybackInfo) {
+        pageInfo = info
+        keepScreenOn(info.playing)
+        if (tvCast.info == null) {
+            updatePlaybackService(info)
+        } else if (info.playing && SystemClock.elapsedRealtime() < keepPagePausedUntil) {
+            // It was still loading when it was sent to the TV, too early to be paused.
+            controlPage(PlaybackCommand.PAUSE)
+        }
+    }
+
+    private fun onCastButtonPressed() {
+        val tv = Prefs(this).tv
+        val onTv = tvCast.info
+        when {
+            onTv != null -> showCastDialog(onTv)
+            tv == null -> showTvPairingDialog(this) { onCastButtonPressed() }
+            !tvCast.isActive -> {
+                showMessage(getString(R.string.cast_connecting, tv.name))
+                tvCast.connect(tv)
+            }
+        }
+    }
+
+    private fun showCastDialog(onTv: PlaybackInfo) {
+        val isOnPage = onTv.videoId == videoIdOnPage()
+        val switch = getString(if (isOnPage) R.string.cast_continue_here else R.string.cast_play_this)
+        AlertDialog.Builder(this)
+            .setTitle(getString(R.string.cast_playing_on, onTv.tvName))
+            .setItems(arrayOf(switch, getString(R.string.cast_disconnect))) { _, which ->
+                when {
+                    which == 1 -> tvCast.disconnect()
+                    isOnPage -> continueOnPhone()
+                    else -> castVideoOnPage()
+                }
+            }
+            .setNegativeButton(android.R.string.cancel, null)
+            .show()
+    }
+
+    private fun castVideoOnPage() {
+        val videoId = videoIdOnPage() ?: return
+        val now = SystemClock.elapsedRealtime()
+        // The page may not have described the video yet, if it's still loading.
+        val video = if (pageInfo.videoId == videoId) pageInfo else PlaybackInfo(videoId = videoId, reportedAt = now)
+        keepPagePausedUntil = now + KEEP_PAGE_PAUSED_MS
+        controlPage(PlaybackCommand.PAUSE)
+        tvCast.play(video)
+    }
+
+    private fun continueOnPhone() {
+        val position = tvCast.info?.positionAt(SystemClock.elapsedRealtime()) ?: return
+        tvCast.disconnect(stopTv = true)
+        controlPage(PlaybackCommand.SEEK_TO, position)
+        controlPage(PlaybackCommand.PLAY)
+    }
+
+    private val castListener = object : TvCast.Listener {
+        override fun onCastConnected() {
+            // The user may have left the video while this was connecting.
+            if (videoIdOnPage() != null) castVideoOnPage() else tvCast.disconnect()
+        }
+
+        override fun onCastChanged(info: PlaybackInfo) {
+            // The service stays for as long as the TV does, playing or not.
+            handler.removeCallbacks(stopServiceRunnable)
+            pausedAt = null
+            holdPageVisible(false)
+            if (showInNotification(info)) playbackServiceRunning = true
+            updateNativeButtons()
+        }
+
+        override fun onTvNotAnswering() = showMessage(getString(R.string.cast_not_answering))
+
+        override fun onCastEnded(reason: TvCast.End) {
+            if (PlaybackControl.info.tvName.isNotEmpty()) {
+                stopPlaybackService()
+                PlaybackControl.info = pageInfo
+                // In case another video is playing on the phone.
+                updatePlaybackService(pageInfo)
+            }
+            updateNativeButtons()
+            when (reason) {
+                TvCast.End.DISCONNECTED -> {}
+                TvCast.End.TV_CLOSED -> showMessage(getString(R.string.cast_tv_closed))
+                TvCast.End.CONNECTION_FAILED -> showMessage(getString(R.string.cast_failed))
+            }
+        }
+    }
+
+    private fun showMessage(text: String) = Toast.makeText(this, text, Toast.LENGTH_LONG).show()
 
     private fun setUpEdgeToEdge() {
         WindowCompat.setDecorFitsSystemWindows(window, false)
@@ -329,7 +460,7 @@ class MainActivity : AppCompatActivity() {
     private fun enterFullscreen(playerView: View) {
         val container = PlayerGestureLayout(this).apply {
             setBackgroundColor(Color.BLACK)
-            visibilityGate.holdVisible = playbackServiceRunning
+            visibilityGate.holdVisible = webView.visibilityGate.holdVisible
             addView(
                 playerView,
                 FrameLayout.LayoutParams(
@@ -389,6 +520,7 @@ class MainActivity : AppCompatActivity() {
         if (autoLandscapeActive) {
             autoLandscapeActive = false
             setAutoLandscapeStyling(false)
+            updateNativeButtons()
         }
 
         // Already sideways: leave the orientation to the sensor, so that turning
@@ -513,6 +645,9 @@ class MainActivity : AppCompatActivity() {
         private const val STOP_SERVICE_DELAY_MS = 45_000L
         private const val STOP_SERVICE_DELAY_BACKGROUND_MS = 10 * 60_000L
 
+        private const val KEEP_PAGE_PAUSED_MS = 15_000L
+        private val VIDEO_ID_IN_URL = Regex("(?:/watch\\?(?:.*&)?v=|/shorts/)([\\w-]{11})")
+
         private const val ROTATION_RETRY_MS = 400L
         private const val ROTATION_MAX_ATTEMPTS = 25
         private const val ROTATION_MAX_TAPS = 3
@@ -556,16 +691,8 @@ class MainActivity : AppCompatActivity() {
         // With nothing left to describe (the user left the video's page), keep
         // showing what was last playing.
         val described = if (info.videoId.isEmpty()) PlaybackControl.info else info
-        PlaybackControl.info = described.copy(playing = running)
-
-        val intent = Intent(this, PlaybackService::class.java)
-        try {
-            if (playbackServiceRunning) startService(intent) else ContextCompat.startForegroundService(this, intent)
-        } catch (e: IllegalStateException) {
-            // Not allowed from the background (Android 12+).
-            DebugLog.add("MyTube[service] refused: $e")
-            if (running) return
-        }
+        val shown = showInNotification(described.copy(playing = running))
+        if (!shown && running) return
 
         if (running) {
             playbackServiceRunning = true
@@ -575,6 +702,19 @@ class MainActivity : AppCompatActivity() {
         } else if (pausedAt == null) {
             pausedAt = SystemClock.elapsedRealtime()
             handler.postDelayed(stopServiceRunnable, STOP_SERVICE_DELAY_MS)
+        }
+    }
+
+    private fun showInNotification(info: PlaybackInfo): Boolean {
+        PlaybackControl.info = info
+        val intent = Intent(this, PlaybackService::class.java)
+        return try {
+            if (playbackServiceRunning) startService(intent) else ContextCompat.startForegroundService(this, intent)
+            true
+        } catch (e: IllegalStateException) {
+            // Not allowed from the background (Android 12+).
+            DebugLog.add("MyTube[service] refused: $e")
+            false
         }
     }
 
@@ -723,6 +863,7 @@ class MainActivity : AppCompatActivity() {
             if (active) hide(WindowInsetsCompat.Type.systemBars()) else show(WindowInsetsCompat.Type.systemBars())
         }
         setAutoLandscapeStyling(active)
+        updateNativeButtons()
     }
 
     /**
@@ -772,6 +913,7 @@ class MainActivity : AppCompatActivity() {
         // touch a Service after this Activity (and its Handler's use of it)
         // is gone.
         handler.removeCallbacksAndMessages(null)
+        tvCast.disconnect()
         stopPlaybackService()
         PlaybackControl.send = null
         (webView.parent as? ViewGroup)?.removeView(webView)

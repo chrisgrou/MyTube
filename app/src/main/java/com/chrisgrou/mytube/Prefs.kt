@@ -1,8 +1,10 @@
 package com.chrisgrou.mytube
 
 import android.content.Context
+import com.chrisgrou.mytube.cast.Tv
 import org.json.JSONArray
 import org.json.JSONObject
+import java.util.UUID
 
 /**
  * Thin wrapper around SharedPreferences for the app's settings and the
@@ -34,6 +36,19 @@ class Prefs(context: Context) {
     var videoMuted: Boolean
         get() = sp.getBoolean(KEY_VIDEO_MUTED, false)
         set(value) = sp.edit().putBoolean(KEY_VIDEO_MUTED, value).apply()
+
+    /** The TV to cast to, once one has been paired. */
+    var tv: Tv?
+        get() = sp.getString(KEY_TV_SCREEN_ID, null)?.let { Tv(it, sp.getString(KEY_TV_NAME, null) ?: "TV") }
+        set(value) = sp.edit()
+            .putString(KEY_TV_SCREEN_ID, value?.screenId)
+            .putString(KEY_TV_NAME, value?.name)
+            .apply()
+
+    /** Tells this phone apart from others connected to the same TV. */
+    val castDeviceId: String
+        get() = sp.getString(KEY_CAST_DEVICE_ID, null)
+            ?: UUID.randomUUID().toString().also { sp.edit().putString(KEY_CAST_DEVICE_ID, it).apply() }
 
     /** Version code the app was at last time we recorded a history entry. */
     var lastRecordedVersionCode: Int
@@ -85,6 +100,9 @@ class Prefs(context: Context) {
         private const val KEY_VIDEO_QUALITY = "video_quality"
         private const val KEY_VIDEO_VOLUME = "video_volume"
         private const val KEY_VIDEO_MUTED = "video_muted"
+        private const val KEY_TV_SCREEN_ID = "tv_screen_id"
+        private const val KEY_TV_NAME = "tv_name"
+        private const val KEY_CAST_DEVICE_ID = "cast_device_id"
         private const val KEY_LAST_VERSION_CODE = "last_version_code"
         private const val KEY_HISTORY = "update_history"
         private const val KEY_LAST_CRASH = "last_crash_info"
