@@ -36,6 +36,11 @@ class WebAppInterface(
     }
 
     @JavascriptInterface
+    fun isStartExperimentEnabled(): Boolean {
+        return Prefs(context).startExperiment
+    }
+
+    @JavascriptInterface
     fun getPreferredVideoQuality(): String {
         return Prefs(context).videoQuality
     }

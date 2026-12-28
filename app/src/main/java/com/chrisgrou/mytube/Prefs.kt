@@ -23,6 +23,11 @@ class Prefs(context: Context) {
         get() = sp.getBoolean(KEY_BLOCK_ADS, true)
         set(value) = sp.edit().putBoolean(KEY_BLOCK_ADS, value).apply()
 
+    /** TEMPORARY: tries ways to avoid the wait before a video starts; see FeedScript.kt. */
+    var startExperiment: Boolean
+        get() = sp.getBoolean(KEY_START_EXPERIMENT, false)
+        set(value) = sp.edit().putBoolean(KEY_START_EXPERIMENT, value).apply()
+
     /** One of VideoQuality's ids (e.g. "auto", "hd720"); default "auto". */
     var videoQuality: String
         get() = sp.getString(KEY_VIDEO_QUALITY, VideoQuality.AUTO.id) ?: VideoQuality.AUTO.id
@@ -97,6 +102,7 @@ class Prefs(context: Context) {
     companion object {
         private const val KEY_HIDE_IMAGE_POSTS = "hide_image_posts"
         private const val KEY_BLOCK_ADS = "block_ads"
+        private const val KEY_START_EXPERIMENT = "start_experiment"
         private const val KEY_VIDEO_QUALITY = "video_quality"
         private const val KEY_VIDEO_VOLUME = "video_volume"
         private const val KEY_VIDEO_MUTED = "video_muted"

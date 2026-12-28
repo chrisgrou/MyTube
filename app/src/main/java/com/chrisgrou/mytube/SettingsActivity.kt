@@ -73,6 +73,11 @@ class SettingsActivity : AppCompatActivity() {
             prefs.blockAds = isChecked
         }
 
+        findViewById<SwitchMaterial>(R.id.switchStartExperiment).apply {
+            isChecked = prefs.startExperiment
+            setOnCheckedChangeListener { _, isChecked -> prefs.startExperiment = isChecked }
+        }
+
         updateVideoQualityButtonLabel()
         buttonVideoQuality.setOnClickListener { showVideoQualityPicker() }
 

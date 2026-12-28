@@ -49,9 +49,11 @@ object FeedScript {
   // re-reads them when the user comes back from Settings.
   var hideEnabled = true;
   var adBlockEnabled = true;
+  var startExperimentEnabled = false;
   function readPreferences() {
     try { hideEnabled = window.MyTubeNative.isHideImagePostsEnabled(); } catch (e) {}
     try { adBlockEnabled = window.MyTubeNative.isAdBlockEnabled(); } catch (e) {}
+    try { startExperimentEnabled = window.MyTubeNative.isStartExperimentEnabled(); } catch (e) {}
   }
   readPreferences();
 
@@ -132,6 +134,7 @@ object FeedScript {
       }
       return obj;
     }
+    if (obj.playabilityStatus) checkPlayability(obj);
     if (obj.videoDetails && obj.streamingData) {
       playerResponses[obj.videoDetails.videoId] = {
         at: Date.now(),
@@ -175,6 +178,97 @@ object FeedScript {
       set: function(value) { initialPlayerResponse = handleResponse(value); }
     });
   } catch (e) {}
+
+  // ---------------------------------------------------------------------------
+  // EXPERIMENT, off unless enabled in Settings: getting rid of the wait that
+  // replaces a stripped pre-roll.
+  //
+  // Measured on the user's phone: with ads in the response, the media only starts
+  // arriving after 4-10s, about as long as the ad would have lasted; without any,
+  // in under 0.7s. So the ads must not be planned in the first place, which is
+  // what uBlock Origin gets on www.youtube.com by changing the player request in
+  // one of these three ways. Whether they work on m.youtube.com is what this
+  // finds out: it takes turns, and the [start] line says which one was used.
+  // ---------------------------------------------------------------------------
+  var REQUEST_VARIANTS = ['channel', 'oaeb', 'eafg'];
+  var REQUEST_PARAMS = { oaeb: 'oAEBogYBLg', eafg: 'eAFgAQ' };
+  var STUCK_AFTER_MS = 15000;
+
+  // videoId -> the variant its last player request was sent with.
+  var requestVariants = {};
+  var failedVideos = {};
+  var nextVariant = Math.floor(Math.random() * REQUEST_VARIANTS.length);
+
+  function copyWith(obj, key, value) {
+    var copy = Object.assign({}, obj);
+    copy[key] = value;
+    return copy;
+  }
+
+  // Returns a changed copy if this is the body of a player request (on its own,
+  // or as part of get_watch), otherwise the same object.
+  function changePlayerRequest(body) {
+    var client = body.context && body.context.client;
+    if (!client || onShortsPage()) return body;
+    var request = body.playbackContext ? body : body.playerRequest;
+    if (!request || !request.playbackContext || !request.videoId) return body;
+
+    if (failedVideos[request.videoId]) {
+      requestVariants[request.videoId] = 'gave-up';
+      return body;
+    }
+    var variant = REQUEST_VARIANTS[nextVariant++ % REQUEST_VARIANTS.length];
+    requestVariants[request.videoId] = variant + (request === body ? '' : '/watch') + (request.params ? '/had-params' : '');
+    if (variant === 'channel') {
+      return copyWith(body, 'context', copyWith(body.context, 'client', copyWith(client, 'clientScreen', 'CHANNEL')));
+    }
+    var changed = copyWith(request, 'params', REQUEST_PARAMS[variant]);
+    return request === body ? changed : copyWith(body, 'playerRequest', changed);
+  }
+
+  var origStringify = JSON.stringify;
+  JSON.stringify = function(value) {
+    var args = arguments;
+    if (startExperimentEnabled && adBlockEnabled && value && typeof value === 'object') {
+      try {
+        args = Array.prototype.slice.call(arguments);
+        args[0] = changePlayerRequest(value);
+      } catch (e) { args = arguments; }
+    }
+    return origStringify.apply(this, args);
+  };
+
+  function watchedVideoId() {
+    var match = location.pathname === '/watch' && /[?&]v=([\w-]{11})/.exec(location.search);
+    return match ? match[1] : '';
+  }
+
+  // Loads the video again with an ordinary request.
+  function giveUpVariant(videoId, reason) {
+    if (!requestVariants[videoId] || failedVideos[videoId] || videoId !== watchedVideoId()) return;
+    failedVideos[videoId] = true;
+    try {
+      window.MyTubeNative.logDebug('MyTube[try] ' + requestVariants[videoId] + ' failed: ' + reason);
+      document.getElementById('movie_player').loadVideoById(videoId);
+    } catch (e) {}
+  }
+
+  function checkPlayability(response) {
+    var status = response.playabilityStatus.status;
+    if (!startExperimentEnabled || !status || status === 'OK') return;
+    var videoId = (response.videoDetails && response.videoDetails.videoId) || watchedVideoId();
+    // Later, so that the page has dealt with this answer first.
+    setTimeout(function() { giveUpVariant(videoId, status); }, 500);
+  }
+
+  document.addEventListener('loadstart', function(e) {
+    if (!startExperimentEnabled) return;
+    var video = e.target;
+    var videoId = watchedVideoId();
+    setTimeout(function() {
+      if (video.isConnected && video.readyState === 0 && !video.paused) giveUpVariant(videoId, 'stuck');
+    }, STUCK_AFTER_MS);
+  }, true);
 
   // Last-resort fallback for an ad that still starts playing: burn through it.
   // Gated on YouTube's own ad-playing markers so a real video is never scrubbed.
@@ -519,10 +613,8 @@ object FeedScript {
   });
 
   // ---------------------------------------------------------------------------
-  // Where the time goes when a video starts, one line per video. Ordinary videos
-  // took a median 5.7s to receive their first byte of media while Shorts took
-  // 0.8s; if the wait turns out to follow 'ads', it's YouTube's server holding
-  // the stream back because the ad never played.
+  // Where the time goes when a video starts, one line per video. The wait turned
+  // out to follow 'ads': see the experiment above.
   // ---------------------------------------------------------------------------
   var lastTapAt = Math.round(performance.timeOrigin) || Date.now();
   window.addEventListener('click', function(e) {
@@ -551,7 +643,8 @@ object FeedScript {
         ' responseToData=' + (response ? start.data - response.at : '?') +
         ' ads=' + (response ? response.ads : '?') +
         ' adblock=' + adBlockEnabled +
-        ' shorts=' + onShortsPage());
+        ' shorts=' + onShortsPage() +
+        ' try=' + ((data && requestVariants[data.video_id]) || 'none'));
     } catch (err) {}
   }, true);
 
