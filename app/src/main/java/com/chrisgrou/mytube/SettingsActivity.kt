@@ -80,10 +80,13 @@ class SettingsActivity : AppCompatActivity() {
         showTv()
     }
 
-    /** In the app's own browser, which this returns to. */
+    /** In MainActivity, which comes back here from them. */
     private fun openYouTubeSettings() {
         val url = Uri.parse(HOME_URL).buildUpon().path(SETTINGS_PAGE_PATH).build()
-        startActivity(Intent(Intent.ACTION_VIEW, url, this, MainActivity::class.java))
+        startActivity(
+            Intent(Intent.ACTION_VIEW, url, this, MainActivity::class.java)
+                .putExtra(EXTRA_FROM_APP_SETTINGS, true)
+        )
         finish()
     }
 

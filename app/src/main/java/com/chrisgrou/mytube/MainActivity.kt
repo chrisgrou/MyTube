@@ -54,6 +54,9 @@ import java.util.Locale
 const val HOME_URL = "https://m.youtube.com/"
 /** Path of YouTube's own Settings page (confirmed from a captured page snapshot). */
 const val SETTINGS_PAGE_PATH = "/select_site"
+
+/** On the intent that opens a page from the app's own settings, to go back to them from it. */
+const val EXTRA_FROM_APP_SETTINGS = "fromAppSettings"
 private const val DESKTOP_LIKE_MOBILE_UA =
     "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) " +
         "Chrome/126.0.0.0 Mobile Safari/537.36"
@@ -70,6 +73,10 @@ class MainActivity : AppCompatActivity() {
     private lateinit var buttonCast: ImageButton
 
     private lateinit var tvCast: TvCast
+
+    /** YouTube's settings were opened from the app's; read from the page's thread too. */
+    @Volatile
+    private var cameFromAppSettings = false
 
     /** Open while the user is looking at it. */
     private var tvRemote: TvRemoteSheet? = null
@@ -131,7 +138,7 @@ class MainActivity : AppCompatActivity() {
         buttonSettings = findViewById(R.id.buttonSettings)
         buttonSettings.visibility = View.GONE
         buttonSettings.setOnClickListener {
-            startActivity(Intent(this, SettingsActivity::class.java))
+            if (!returnToAppSettings()) startActivity(Intent(this, SettingsActivity::class.java))
         }
         buttonCast = findViewById(R.id.buttonCast)
         buttonCast.visibility = View.GONE
@@ -184,6 +191,7 @@ class MainActivity : AppCompatActivity() {
             WebAppInterface(
                 context = this,
                 onSetPullToRefreshAllowed = { allowed -> swipeRefresh.isEnabled = allowed },
+                onLeaveYouTubeSettings = ::returnToAppSettings,
                 onPlaybackChanged = ::onPageReport,
                 onVideoAspectChanged = { isPortrait -> lastVideoIsPortrait = isPortrait },
             ),
@@ -307,6 +315,7 @@ class MainActivity : AppCompatActivity() {
     private fun youTubeUrlFrom(intent: Intent?): String? {
         if (intent?.action != Intent.ACTION_VIEW) return null
         val uri = intent.data ?: return null
+        cameFromAppSettings = intent.getBooleanExtra(EXTRA_FROM_APP_SETTINGS, false)
         return if (uri.scheme == "http" || uri.scheme == "https") uri.toString() else null
     }
 
@@ -322,13 +331,28 @@ class MainActivity : AppCompatActivity() {
      * to inject a row into the Settings page — see FeedScript.kt's git history).
      */
     private fun updateNativeButtons() {
-        val path = webView.url?.let { Uri.parse(it).path }
         buttonSettings.visibility =
-            if (path == SETTINGS_PAGE_PATH) View.VISIBLE else View.GONE
+            if (isOnYouTubeSettings()) View.VISIBLE else View.GONE
 
         val showCast = videoIdOnPage() != null && !keyboardOpen && !autoLandscapeActive
         buttonCast.visibility = if (showCast) View.VISIBLE else View.GONE
         buttonCast.setImageResource(if (tvCast.info != null) R.drawable.ic_cast_connected else R.drawable.ic_cast)
+    }
+
+    private fun isOnYouTubeSettings() = webView.url?.let { Uri.parse(it).path } == SETTINGS_PAGE_PATH
+
+    /**
+     * From YouTube's settings to the app's, if that's where they were opened from,
+     * with the page from before them behind. Also called from the page's thread.
+     */
+    private fun returnToAppSettings(): Boolean {
+        if (!cameFromAppSettings) return false
+        cameFromAppSettings = false
+        runOnUiThread {
+            if (webView.canGoBack()) webView.goBack() else webView.loadUrl(HOME_URL)
+            startActivity(Intent(this, SettingsActivity::class.java))
+        }
+        return true
     }
 
     private fun videoIdOnPage(): String? = VIDEO_ID_IN_URL.find(webView.url ?: "")?.groupValues?.get(1)
@@ -815,6 +839,7 @@ class MainActivity : AppCompatActivity() {
         if (keyCode == KeyEvent.KEYCODE_BACK) {
             // Back out of fullscreen first, rather than out of the app.
             if (leaveFullscreenIfActive()) return true
+            if (isOnYouTubeSettings() && returnToAppSettings()) return true
             if (webView.canGoBack()) {
                 webView.goBack()
                 return true

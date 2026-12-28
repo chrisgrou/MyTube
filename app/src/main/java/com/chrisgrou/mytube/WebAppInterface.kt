@@ -19,6 +19,7 @@ import android.webkit.JavascriptInterface
 class WebAppInterface(
     private val context: Context,
     private val onSetPullToRefreshAllowed: (Boolean) -> Unit,
+    private val onLeaveYouTubeSettings: () -> Boolean,
     private val onPlaybackChanged: (PlaybackInfo) -> Unit,
     private val onVideoAspectChanged: (isPortrait: Boolean) -> Unit,
 ) {
@@ -56,6 +57,10 @@ class WebAppInterface(
         intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         context.startActivity(intent)
     }
+
+    /** For the back arrow of YouTube's settings; false if the page is to go back by itself. */
+    @JavascriptInterface
+    fun leaveYouTubeSettings(): Boolean = onLeaveYouTubeSettings()
 
     @JavascriptInterface
     fun setPullToRefreshAllowed(allowed: Boolean) {

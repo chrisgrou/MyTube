@@ -531,11 +531,21 @@ object FeedScript {
   })();
 
   // YouTube's own settings button, in the header of the "You" page, opens the app's
-  // settings; those have a row that leads to YouTube's.
+  // settings; those have a row that leads to YouTube's, whose back arrow then has to
+  // return to the app's.
   window.addEventListener('click', function(event) {
     var target = event.target;
-    if (!target || !target.closest || !target.closest('ytm-mobile-topbar-renderer a[href^="/select_site"]')) return;
-    try { window.MyTubeNative.openSettings(); } catch (e) { return; }
+    if (!target || !target.closest) return;
+    var taken = false;
+    try {
+      if (target.closest('ytm-mobile-topbar-renderer a[href^="/select_site"]')) {
+        window.MyTubeNative.openSettings();
+        taken = true;
+      } else if (location.pathname === '/select_site' && target.closest('.mobile-topbar-back-arrow')) {
+        taken = window.MyTubeNative.leaveYouTubeSettings();
+      }
+    } catch (e) {}
+    if (!taken) return;
     event.preventDefault();
     event.stopImmediatePropagation();
   }, true);
