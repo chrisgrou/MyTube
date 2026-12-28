@@ -5,7 +5,6 @@
     <string name="app_settings">Ρυθμίσεις MyTube</string>
     <string name="back">Πίσω</string>
 
-    <string name="pref_filter_summary">Βίντεο και Shorts μένουν</string>
 
     <string name="pref_adblock_title">Αποκλεισμός διαφημίσεων</string>
     <string name="pref_adblock_summary">Στα βίντεο και στο feed</string>
@@ -62,7 +61,7 @@
     <string name="section_playback">Αναπαραγωγή</string>
     <string name="section_content">Περιεχόμενο</string>
     <string name="pref_threaded_title">Απαντήσεις με εσοχές</string>
-    <string name="pref_threaded_summary">Κάτω από το σχόλιο που απαντούν</string>
+    <string name="pref_threaded_summary">Όσες γράφουν @όνομα</string>
     <string name="section_hide">Απόκρυψη</string>
     <string name="pref_hide_tags">Tags στην Αρχική</string>
     <string name="pref_hide_home_shorts">Shorts στην Αρχική</string>

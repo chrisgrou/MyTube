@@ -346,6 +346,10 @@ class MainActivity : AppCompatActivity() {
         val showCast = videoIdOnPage() != null && !keyboardOpen && !autoLandscapeActive
         buttonCast.visibility = if (showCast) View.VISIBLE else View.GONE
         buttonCast.setImageResource(if (tvCast.info != null) R.drawable.ic_cast_connected else R.drawable.ic_cast)
+        // Like YouTube's: white over a Short, otherwise by the theme.
+        val dark = resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
+        val onShort = webView.url?.let { Uri.parse(it).path }?.startsWith("/shorts/") == true
+        buttonCast.setColorFilter(getColor(if (dark || onShort) R.color.white else R.color.black))
     }
 
     private fun isOnYouTubeSettings() = webView.url?.let { Uri.parse(it).path } == SETTINGS_PAGE_PATH

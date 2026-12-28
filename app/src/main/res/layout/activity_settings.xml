@@ -214,7 +214,6 @@
                     android:layout_height="wrap_content"
                     app:rowIcon="@drawable/ic_hide_image"
                     app:rowTitle="@string/pref_hide_posts"
-                    app:rowSummary="@string/pref_filter_summary"
                     app:rowHasSwitch="true" />
 
                 <com.chrisgrou.mytube.ui.SettingRow
