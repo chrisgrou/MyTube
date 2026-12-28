@@ -803,13 +803,43 @@ object FeedScript {
 
   // The Cast button is the app's, so it would be on top of the comments.
   var commentsCoverPage = false;
+  var shortPanelOpen = false;
+  var SHORT_PANEL = 'body.page-shorts[engagement-panel-open] ytm-engagement-panel.is-shorts-style';
   function reportCommentsCoverPage() {
+    var open = !!document.querySelector(SHORT_PANEL);
+    if (open !== shortPanelOpen) {
+      shortPanelOpen = open;
+      try { window.MyTubeNative.setShortPanelOpen(open); } catch (e) {}
+    }
     var panel = document.querySelector(SHORT_COMMENTS);
     var cover = !!panel && commentsTop(panel) !== COMMENTS_HALF;
     if (cover === commentsCoverPage) return;
     commentsCoverPage = cover;
     try { window.MyTubeNative.setCommentsCoverPage(cover); } catch (e) {}
   }
+
+  // Android's back: closes what is open over a Short, one thing at a time. False if
+  // there was nothing, for the app to go back as usual.
+  var scrimPressed = null;
+  window.__mytubeBack = function() {
+    var panel = document.querySelector(SHORT_PANEL);
+    if (!panel) return false;
+    var reply = findReplyInput();
+    var close = reply
+      ? reply.closest('dialog').querySelector('.ytSpecDialogLayoutFooter button')
+      : Array.prototype.filter.call(document.querySelectorAll('.ytWebScrimHiddenButton'), function(scrim) {
+        // One that stayed after the last back doesn't close this way.
+        return scrim !== scrimPressed && scrim.getClientRects().length && !scrim.closest('ytm-engagement-panel');
+      })[0];
+    if (!reply) scrimPressed = close || null;
+    if (!close && panel.matches(SHORT_COMMENTS)) {
+      closeComments(panel);
+      return true;
+    }
+    close = close || panel.querySelector('.ytWebScrimHiddenButton, .close-button button');
+    if (close) close.click();
+    return !!close;
+  };
 
   // The comment whose menu was opened last, which is the one being replied to.
   var commentPressed = null;

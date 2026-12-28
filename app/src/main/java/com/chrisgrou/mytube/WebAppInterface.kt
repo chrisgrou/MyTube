@@ -22,6 +22,7 @@ class WebAppInterface(
     private val onLeaveYouTubeSettings: () -> Boolean,
     private val onShowKeyboard: () -> Unit,
     private val onCommentsCoverPage: (Boolean) -> Unit,
+    private val onShortPanelOpen: (Boolean) -> Unit,
     private val onPlaybackChanged: (PlaybackInfo) -> Unit,
     private val onVideoAspectChanged: (isPortrait: Boolean) -> Unit,
 ) {
@@ -76,6 +77,12 @@ class WebAppInterface(
     @JavascriptInterface
     fun showKeyboard() {
         mainHandler.post { onShowKeyboard() }
+    }
+
+    /** Comments or description over a Short, which back closes first. */
+    @JavascriptInterface
+    fun setShortPanelOpen(open: Boolean) {
+        mainHandler.post { onShortPanelOpen(open) }
     }
 
     @JavascriptInterface

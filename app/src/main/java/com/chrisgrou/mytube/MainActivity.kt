@@ -91,6 +91,7 @@ class MainActivity : AppCompatActivity() {
 
     private var keyboardOpen = false
     private var commentsCoverPage = false
+    private var shortPanelOpen = false
 
     /**
      * Shape of the most recently played video, reported from the page. Decides
@@ -203,6 +204,7 @@ class MainActivity : AppCompatActivity() {
                 onSetPullToRefreshAllowed = { allowed -> swipeRefresh.isEnabled = allowed },
                 onLeaveYouTubeSettings = ::returnToAppSettings,
                 onShowKeyboard = ::showKeyboard,
+                onShortPanelOpen = { open -> shortPanelOpen = open },
                 onCommentsCoverPage = { cover ->
                     commentsCoverPage = cover
                     updateNativeButtons()
@@ -265,6 +267,7 @@ class MainActivity : AppCompatActivity() {
             override fun onPageStarted(view: WebView, url: String?, favicon: Bitmap?) {
                 super.onPageStarted(view, url, favicon)
                 commentsCoverPage = false
+                shortPanelOpen = false
             }
 
             override fun onPageFinished(view: WebView, url: String?) {
@@ -922,6 +925,15 @@ class MainActivity : AppCompatActivity() {
             // Back out of fullscreen first, rather than out of the app.
             if (leaveFullscreenIfActive()) return true
             if (isOnYouTubeSettings() && returnToAppSettings()) return true
+            if (shortPanelOpen) {
+                webView.evaluateJavascript("!!window.__mytubeBack && window.__mytubeBack()") { closed ->
+                    if (closed != "true") {
+                        shortPanelOpen = false
+                        onKeyDown(keyCode, event)
+                    }
+                }
+                return true
+            }
             if (webView.canGoBack()) {
                 webView.goBack()
                 return true
