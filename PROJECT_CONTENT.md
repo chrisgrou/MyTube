@@ -797,3 +797,25 @@ Screenshot: Short σκουρωμένο, με ορατή τη μπάρα προό
 το seek-nudge (ενότητα 10) καλεί `play()` στη μέση του scrubbing και το overlay μένει.
 Δοκιμή: το nudge παραλείπεται όταν `onShortsPage()`. Δεν επιβεβαιώθηκε· αν επιμένει, χρειάζεται
 .mht Short στην κατάσταση που είναι σκουρωμένο.
+
+### 33. Πραγματικό fullscreen στην περιστροφή (v1.9.0) — διορθώνει το συμπέρασμα της ενότητας 25
+Η ενότητα 25 έγραφε ότι το Fullscreen API "αρνείται σταθερά" οτιδήποτε synthetic. **Ήταν λάθος.**
+Όλα τα παλιά logs έδειχναν tap στο CSS (400,248). Σε screenshot portrait της ίδιας συσκευής
+(864px πλάτος = 448dp) το κουμπί fullscreen βρίσκεται στο (399,248): το script μετρούσε τη θέση
+**πριν** η σελίδα γυρίσει σε landscape, οπότε το tap έπεφτε πάνω στο βίντεο (εξ ου και οι
+ανεξήγητες παύσεις) και ποτέ στο κουμπί.
+
+Πώς δουλεύει τώρα (χωρίς καθόλου συντεταγμένες):
+1. `MainActivity.onConfigurationChanged` → κάθε 400ms ρωτάει `__mytubeArmFullscreen()`
+   (`skip` / `wait` / `armed`). Περιμένει να γίνει landscape το layout και να έχει διαστάσεις το video.
+2. Στο `armed` στέλνει ένα πραγματικό `MotionEvent` στο κέντρο του WebView.
+3. Οι window-capture listeners του FeedScript καταπίνουν το touch (το YouTube δεν το βλέπει) και
+   μέσα στο `touchend`, όπου υπάρχει user activation, κάνουν `click()` στο `button.fullscreen-icon`.
+- `fullscreenFollowsRotation`: αν μπήκε ενώ ήταν ήδη landscape δεν κλειδώνει ο προσανατολισμός,
+  και το γύρισμα σε portrait βγάζει από το fullscreen.
+- Αποτυχία (3 taps ή 5 προσπάθειες) → `setAutoLandscape(true)`, η παλιά λύση των ενοτήτων 25/27.
+- Debug log: γραμμές `MyTube[rotate]`.
+- Ελέγχθηκε με το πραγματικό SCRIPT σε headless Chromium πάνω σε ψεύτικη σελίδα (όχι στο
+  πραγματικό YouTube, που ζητάει CAPTCHA σε datacenter IP). Η τεχνική (Playwright + CDP
+  `Runtime.evaluate` με `userGesture:false` + `Input.dispatchTouchEvent`) αξίζει να
+  ξαναχρησιμοποιηθεί: πιάνει λάθη user activation χωρίς συσκευή.

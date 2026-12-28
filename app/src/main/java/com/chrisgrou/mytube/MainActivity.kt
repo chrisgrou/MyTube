@@ -14,9 +14,12 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.provider.Settings
 import android.view.Gravity
+import android.view.InputDevice
 import android.view.KeyEvent
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
@@ -90,11 +93,16 @@ class MainActivity : AppCompatActivity() {
      */
     private var lastVideoIsPortrait: Boolean? = null
 
-    /** Mirrors the page's play/pause state; used by onConfigurationChanged below. */
-    private var videoCurrentlyPlaying = false
-
-    /** Whether onConfigurationChanged hid the system bars itself (vs. true fullscreen). */
+    /** Whether the fallback for a failed fullscreen-on-rotation is showing. */
     private var autoLandscapeActive = false
+
+    /** Fullscreen entered with the phone already sideways: turning it back leaves it. */
+    private var fullscreenFollowsRotation = false
+
+    private var lastOrientation = Configuration.ORIENTATION_UNDEFINED
+    private var rotationAttempts = 0
+    private var rotationTaps = 0
+    private val rotationFullscreenRunnable = Runnable { attemptFullscreenAfterRotation() }
 
     /**
      * Read by shouldInterceptRequest, which the WebView calls on a background
@@ -113,6 +121,7 @@ class MainActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
         setUpEdgeToEdge()
+        lastOrientation = resources.configuration.orientation
 
         val rootContainer = findViewById<View>(R.id.rootContainer)
         webView = findViewById(R.id.webView)
@@ -162,7 +171,6 @@ class MainActivity : AppCompatActivity() {
                 context = this,
                 onSetPullToRefreshAllowed = { allowed -> swipeRefresh.isEnabled = allowed },
                 onVideoPlayingChanged = { playing ->
-                    videoCurrentlyPlaying = playing
                     keepScreenOn(playing)
                     setPlaybackServiceRunning(playing)
                 },
@@ -382,6 +390,16 @@ class MainActivity : AppCompatActivity() {
             hide(WindowInsetsCompat.Type.systemBars())
         }
 
+        if (autoLandscapeActive) {
+            autoLandscapeActive = false
+            setAutoLandscapeStyling(false)
+        }
+
+        // Already sideways: leave the orientation to the sensor, so that turning
+        // the phone back to portrait leaves fullscreen (onConfigurationChanged).
+        fullscreenFollowsRotation = isLandscape() && lastVideoIsPortrait != true
+        if (fullscreenFollowsRotation) return
+
         // Rotate immediately from the last reported shape so there's no visible
         // flip, then confirm against the DOM in case the cached value came from
         // a different video (an autoplaying feed preview, say) and correct it.
@@ -498,6 +516,11 @@ class MainActivity : AppCompatActivity() {
     companion object {
         private const val STOP_SERVICE_DELAY_MS = 45_000L
 
+        private const val ROTATION_RETRY_MS = 400L
+        private const val ROTATION_MAX_ATTEMPTS = 25
+        private const val ROTATION_MAX_TAPS = 3
+        private const val ROTATION_FALLBACK_ATTEMPT = 5
+
         // Hosts (and their subdomains) that stay inside the WebView — the
         // app's own navigation (youtube.com itself) and Google's sign-in flow
         // (accounts.google.com etc., matched via the broader google.com
@@ -607,43 +630,90 @@ class MainActivity : AppCompatActivity() {
 
     /**
      * The manifest declares configChanges for orientation, so rotating doesn't
-     * recreate the Activity — this is the hook that fires instead.
-     *
-     * Earlier versions tried to trigger YouTube's own HTML5 Fullscreen API on
-     * rotation (clicking the real fullscreen button, then a native synthetic
-     * touch) — abandoned after 8 attempts: Chromium's Fullscreen API
-     * consistently refused to engage for a script- or synthetic-input-
-     * triggered request (confirmed by captured debug logs each time), and the
-     * synthetic touch sometimes mis-landed on the video itself, toggling
-     * play/pause instead.
-     *
-     * This replaces that with something that doesn't fight the browser's
-     * gesture requirements at all: rotating to landscape while a
-     * landscape-shaped video is playing just hides the system bars natively
-     * (the same WindowInsetsController call "real" fullscreen already uses),
-     * no page JS involved. The page's own responsive layout already widens
-     * the video to fill the landscape width on its own — this only adds the
-     * immersive chrome that was missing. It's not identical to true
-     * fullscreen (YouTube's own in-page fullscreen controls/overlay aren't
-     * active), but it's reliable, which the gesture-based approach never was.
+     * recreate the Activity — this is the hook that fires instead. Turning the
+     * phone sideways on a watch page enters YouTube's real fullscreen; turning
+     * it back leaves it.
      */
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
+        if (newConfig.orientation == lastOrientation) return
+        lastOrientation = newConfig.orientation
+
         nudgePageRelayout()
-        if (customView != null) return
-        if (newConfig.orientation == Configuration.ORIENTATION_LANDSCAPE) {
-            if (!videoCurrentlyPlaying || lastVideoIsPortrait == true) return
-            autoLandscapeActive = true
-            WindowInsetsControllerCompat(window, window.decorView).apply {
-                systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-                hide(WindowInsetsCompat.Type.systemBars())
-            }
-            setAutoLandscapeStyling(true)
-        } else if (autoLandscapeActive) {
-            autoLandscapeActive = false
-            WindowInsetsControllerCompat(window, window.decorView).show(WindowInsetsCompat.Type.systemBars())
-            setAutoLandscapeStyling(false)
+        handler.removeCallbacks(rotationFullscreenRunnable)
+        if (customView != null) {
+            if (!isLandscape() && fullscreenFollowsRotation) leaveFullscreenIfActive()
+            return
         }
+        if (isLandscape()) {
+            rotationAttempts = 0
+            rotationTaps = 0
+            handler.postDelayed(rotationFullscreenRunnable, ROTATION_RETRY_MS)
+        } else {
+            setAutoLandscape(false)
+        }
+    }
+
+    private fun isLandscape() =
+        resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+
+    /**
+     * Polls the page until it's ready, then sends it the touch it needs to enter
+     * fullscreen — see __mytubeArmFullscreen in FeedScript.kt for why a touch.
+     * Keeps polling for a while because the page needs a moment to lay itself out
+     * sideways and a video that's still loading has no dimensions yet.
+     */
+    private fun attemptFullscreenAfterRotation() {
+        if (customView != null || !isLandscape()) return
+        rotationAttempts++
+        val outOfTaps = rotationTaps == ROTATION_MAX_TAPS
+        if (outOfTaps || rotationAttempts == ROTATION_FALLBACK_ATTEMPT) setAutoLandscape(true)
+        if (outOfTaps) return
+
+        webView.evaluateJavascript(
+            "window.__mytubeArmFullscreen ? window.__mytubeArmFullscreen() : 'skip'"
+        ) { result ->
+            if (customView != null || !isLandscape()) return@evaluateJavascript
+            val state = result.trim('"')
+            DebugLog.add("MyTube[rotate] attempt=$rotationAttempts taps=$rotationTaps state=$state")
+            if (state == "skip") return@evaluateJavascript
+            if (state == "armed") {
+                lastVideoIsPortrait = false
+                rotationTaps++
+                sendTouchToPage()
+            }
+            if (rotationAttempts < ROTATION_MAX_ATTEMPTS) {
+                handler.postDelayed(rotationFullscreenRunnable, ROTATION_RETRY_MS)
+            }
+        }
+    }
+
+    /** A real touch, as opposed to a script click(): it carries user activation. */
+    private fun sendTouchToPage() {
+        val x = webView.width / 2f
+        val y = webView.height / 2f
+        val upTime = SystemClock.uptimeMillis()
+        val downTime = upTime - 40
+        for ((action, time) in listOf(MotionEvent.ACTION_DOWN to downTime, MotionEvent.ACTION_UP to upTime)) {
+            val event = MotionEvent.obtain(downTime, time, action, x, y, 0)
+            event.source = InputDevice.SOURCE_TOUCHSCREEN
+            webView.dispatchTouchEvent(event)
+            event.recycle()
+        }
+    }
+
+    /**
+     * What's left if real fullscreen doesn't engage after a rotation: no system
+     * bars and no YouTube header, but the player keeps its inline size.
+     */
+    private fun setAutoLandscape(active: Boolean) {
+        if (active == autoLandscapeActive) return
+        autoLandscapeActive = active
+        WindowInsetsControllerCompat(window, window.decorView).apply {
+            systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            if (active) hide(WindowInsetsCompat.Type.systemBars()) else show(WindowInsetsCompat.Type.systemBars())
+        }
+        setAutoLandscapeStyling(active)
     }
 
     /**
@@ -692,7 +762,7 @@ class MainActivity : AppCompatActivity() {
         // protect against, and a pending delayed stop would otherwise try to
         // touch a Service after this Activity (and its Handler's use of it)
         // is gone.
-        handler.removeCallbacks(stopServiceRunnable)
+        handler.removeCallbacksAndMessages(null)
         stopServiceRunnable.run()
         PlaybackControl.toggleHandler = null
         (webView.parent as? ViewGroup)?.removeView(webView)

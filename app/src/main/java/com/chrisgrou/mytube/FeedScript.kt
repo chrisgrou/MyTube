@@ -469,9 +469,7 @@ object FeedScript {
   // MainActivity) when the user taps play/pause on the media notification or
   // a lock-screen/bluetooth media button — there's no other way for the
   // service to reach the page's actual <video>. mediaPlaybackRequiresUserGesture
-  // is already off, so a plain play()/pause() call works fine here, unlike
-  // the Fullscreen API's gesture requirement that sank the auto-fullscreen
-  // attempt.
+  // is already off, so a plain play()/pause() call works fine here.
   window.__mytubeTogglePlayback = function() {
     try {
       var video = findActiveVideo();
@@ -480,10 +478,53 @@ object FeedScript {
     } catch (e) {}
   };
 
-  // Called by native (MainActivity.onConfigurationChanged) when entering or
-  // leaving the native "auto-landscape" mode (hides the system bars on
-  // rotation — see that function's doc comment for why it doesn't try to use
-  // the real Fullscreen API). That alone leaves YouTube's own page header
+  // ---------------------------------------------------------------------------
+  // Real fullscreen on rotation.
+  //
+  // requestFullscreen() is refused without user activation, and a script
+  // click() doesn't carry any — but a click() made *while handling a real touch*
+  // does. So native polls __mytubeArmFullscreen() after a rotation and, once it
+  // answers 'armed', sends one real touch to the WebView. The listeners below
+  // swallow that touch before YouTube sees it (so it can't pause the video or
+  // toggle the controls) and press YouTube's own fullscreen button from inside
+  // it. Where the touch lands is irrelevant, which is the point: the earlier
+  // version aimed at the button using its portrait position and hit the video.
+  //
+  // Registered here, at document start, so they run ahead of YouTube's own.
+  // ---------------------------------------------------------------------------
+  var FULLSCREEN_BUTTON_SELECTOR = 'button.fullscreen-icon';
+  var ARM_WINDOW_MS = 1000;
+  var fullscreenArmedUntil = 0;
+
+  function onTouchWhileArmed(e) {
+    if (Date.now() > fullscreenArmedUntil) return;
+    e.stopImmediatePropagation();
+    if (e.type !== 'touchend') return;
+    e.preventDefault();
+    fullscreenArmedUntil = 0;
+    var button = document.querySelector(FULLSCREEN_BUTTON_SELECTOR);
+    if (button && !document.fullscreenElement) button.click();
+  }
+  ['touchstart', 'touchend', 'pointerdown', 'pointerup', 'mousedown', 'mouseup', 'click'].forEach(function(type) {
+    window.addEventListener(type, onTouchWhileArmed, { capture: true, passive: type !== 'touchend' });
+  });
+
+  // 'skip': nothing to do here. 'wait': not ready yet, ask again. 'armed': send
+  // the touch now.
+  window.__mytubeArmFullscreen = function() {
+    if (location.pathname !== '/watch' || document.fullscreenElement) return 'skip';
+    if (window.innerWidth <= window.innerHeight) return 'wait';
+    var video = findActiveVideo();
+    if (!video) return 'wait';
+    if (video.videoHeight >= video.videoWidth) return 'skip';
+    if (!document.querySelector(FULLSCREEN_BUTTON_SELECTOR)) return 'wait';
+    fullscreenArmedUntil = Date.now() + ARM_WINDOW_MS;
+    return 'armed';
+  };
+
+  // Called by native when entering or leaving "auto-landscape", the fallback for
+  // when real fullscreen didn't engage after a rotation. Hiding the system bars
+  // alone leaves YouTube's own page header
   // (logo/search/menu) visible, since nothing about the page itself changes.
   // Confirmed real selectors from a captured watch-page .mht:
   // ytm-mobile-topbar-renderer#header-bar plus its background layer.
