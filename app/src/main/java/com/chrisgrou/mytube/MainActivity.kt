@@ -22,6 +22,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
 import android.util.Log
+import android.view.inputmethod.InputMethodManager
 import android.webkit.ConsoleMessage
 import android.webkit.CookieManager
 import android.webkit.WebChromeClient
@@ -199,6 +200,7 @@ class MainActivity : AppCompatActivity() {
                 context = this,
                 onSetPullToRefreshAllowed = { allowed -> swipeRefresh.isEnabled = allowed },
                 onLeaveYouTubeSettings = ::returnToAppSettings,
+                onShowKeyboard = ::showKeyboard,
                 onPlaybackChanged = ::onPageReport,
                 onVideoAspectChanged = { isPortrait -> lastVideoIsPortrait = isPortrait },
             ),
@@ -347,6 +349,12 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun isOnYouTubeSettings() = webView.url?.let { Uri.parse(it).path } == SETTINGS_PAGE_PATH
+
+    private fun showKeyboard() {
+        if (keyboardOpen) return
+        webView.requestFocus()
+        getSystemService(InputMethodManager::class.java).showSoftInput(webView, InputMethodManager.SHOW_IMPLICIT)
+    }
 
     /**
      * From YouTube's settings to the app's, if that's where they were opened from,

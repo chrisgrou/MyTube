@@ -20,6 +20,7 @@ class WebAppInterface(
     private val context: Context,
     private val onSetPullToRefreshAllowed: (Boolean) -> Unit,
     private val onLeaveYouTubeSettings: () -> Boolean,
+    private val onShowKeyboard: () -> Unit,
     private val onPlaybackChanged: (PlaybackInfo) -> Unit,
     private val onVideoAspectChanged: (isPortrait: Boolean) -> Unit,
 ) {
@@ -68,6 +69,12 @@ class WebAppInterface(
         val intent = Intent(context, SettingsActivity::class.java)
         intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         context.startActivity(intent)
+    }
+
+    /** For a text box the page has focused by itself, which doesn't open the keyboard. */
+    @JavascriptInterface
+    fun showKeyboard() {
+        mainHandler.post { onShowKeyboard() }
     }
 
     /** For the back arrow of YouTube's settings; false if the page is to go back by itself. */

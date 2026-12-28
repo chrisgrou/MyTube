@@ -698,8 +698,16 @@ object FeedScript {
     if (!input) return;
     var footer = input.closest('dialog').querySelector('.ytSpecDialogLayoutFooter');
     if (footer && commentPressed) footer.setAttribute('data-mytube-reply-to', '\u21aa ' + authorOf(commentPressed));
-    input.focus({ preventScroll: true });
     showCommentPressed();
+    // More than once: the menu it was opened from takes the focus back as it closes,
+    // and the keyboard only opens once the WebView knows that there is a text box.
+    [0, 150, 350].forEach(function(delay) {
+      setTimeout(function() {
+        if (input !== replyInput || !input.isConnected) return;
+        if (document.activeElement !== input) input.focus({ preventScroll: true });
+        try { window.MyTubeNative.showKeyboard(); } catch (e) {}
+      }, delay);
+    });
   }
 
   /** Scrolls the comments so that the one being replied to is right above the box. */
