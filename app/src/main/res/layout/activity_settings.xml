@@ -176,6 +176,14 @@
             <LinearLayout style="@style/Widget.MyTube.Card">
 
                 <com.chrisgrou.mytube.ui.SettingRow
+                    android:id="@+id/rowYouTubeSettings"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    app:rowIcon="@drawable/ic_settings"
+                    app:rowTitle="@string/pref_youtube_settings_title"
+                    app:rowEndIcon="@drawable/ic_chevron_right" />
+
+                <com.chrisgrou.mytube.ui.SettingRow
                     android:id="@+id/rowHistory"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"

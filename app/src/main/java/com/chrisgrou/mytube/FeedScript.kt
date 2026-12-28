@@ -522,6 +522,16 @@ object FeedScript {
     ].join('\n') + '}';
   })();
 
+  // YouTube's own settings button, in the header of the "You" page, opens the app's
+  // settings; those have a row that leads to YouTube's.
+  window.addEventListener('click', function(event) {
+    var target = event.target;
+    if (!target || !target.closest || !target.closest('ytm-mobile-topbar-renderer a[href^="/select_site"]')) return;
+    try { window.MyTubeNative.openSettings(); } catch (e) { return; }
+    event.preventDefault();
+    event.stopImmediatePropagation();
+  }, true);
+
   function setRootAttribute(name, value) {
     var root = document.documentElement;
     if (root.getAttribute(name) === value) return;

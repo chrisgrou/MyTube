@@ -51,9 +51,9 @@ import com.chrisgrou.mytube.cast.TvRemoteSheet
 import com.chrisgrou.mytube.cast.fetchTitleAndChannel
 import java.util.Locale
 
-private const val HOME_URL = "https://m.youtube.com/"
+const val HOME_URL = "https://m.youtube.com/"
 /** Path of YouTube's own Settings page (confirmed from a captured page snapshot). */
-private const val SETTINGS_PAGE_PATH = "/select_site"
+const val SETTINGS_PAGE_PATH = "/select_site"
 private const val DESKTOP_LIKE_MOBILE_UA =
     "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) " +
         "Chrome/126.0.0.0 Mobile Safari/537.36"
@@ -311,7 +311,8 @@ class MainActivity : AppCompatActivity() {
     }
 
     /**
-     * The Settings button is only shown on YouTube's own Settings page —
+     * The Settings button is only shown on YouTube's own Settings page, as the way
+     * in should FeedScript.kt ever fail to take over YouTube's button to it —
      * elsewhere it would just be another floating button competing with the
      * feed — and the Cast button on the page of a video, in the free space of
      * YouTube's header (so not when that's hidden, or taken up by the search box).

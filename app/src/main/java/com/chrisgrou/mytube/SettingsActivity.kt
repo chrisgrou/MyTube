@@ -64,6 +64,7 @@ class SettingsActivity : AppCompatActivity() {
         findViewById<SettingRow>(R.id.rowHidePosts).bindSwitch(prefs.hideImagePosts) { prefs.hideImagePosts = it }
         findViewById<SettingRow>(R.id.rowStartExperiment)
             .bindSwitch(prefs.startExperiment) { prefs.startExperiment = it }
+        findViewById<View>(R.id.rowYouTubeSettings).setOnClickListener { openYouTubeSettings() }
         findViewById<View>(R.id.rowHistory).setOnClickListener { showHistory() }
         findViewById<View>(R.id.rowDebugLog).setOnClickListener { copyDebugLogToClipboard() }
 
@@ -77,6 +78,13 @@ class SettingsActivity : AppCompatActivity() {
         rowHome.summary = getString(prefs.homeLayout.label)
         // May have changed in TvPairingActivity.
         showTv()
+    }
+
+    /** In the app's own browser, which this returns to. */
+    private fun openYouTubeSettings() {
+        val url = Uri.parse(HOME_URL).buildUpon().path(SETTINGS_PAGE_PATH).build()
+        startActivity(Intent(Intent.ACTION_VIEW, url, this, MainActivity::class.java))
+        finish()
     }
 
     // TEMPORARY: the user has no way to pull Logcat off their device, so this
