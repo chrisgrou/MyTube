@@ -44,13 +44,16 @@ object FeedScript {
   if (window.__mytubeInstalled) return;
   window.__mytubeInstalled = true;
 
-  function isHideEnabled() {
-    try { return window.MyTubeNative.isHideImagePostsEnabled(); } catch (e) { return true; }
+  // Read once and kept: these are checked on every JSON.parse and every DOM
+  // change, and asking native each time blocks the page. __mytubeApplyFilter
+  // re-reads them when the user comes back from Settings.
+  var hideEnabled = true;
+  var adBlockEnabled = true;
+  function readPreferences() {
+    try { hideEnabled = window.MyTubeNative.isHideImagePostsEnabled(); } catch (e) {}
+    try { adBlockEnabled = window.MyTubeNative.isAdBlockEnabled(); } catch (e) {}
   }
-
-  function isAdBlockEnabled() {
-    try { return window.MyTubeNative.isAdBlockEnabled(); } catch (e) { return true; }
-  }
+  readPreferences();
 
   // ---------------------------------------------------------------------------
   // Background audio: never let the page find out it was backgrounded.
@@ -116,24 +119,41 @@ object FeedScript {
   // ---------------------------------------------------------------------------
   var AD_KEYS = ['adPlacements', 'playerAds', 'adSlots', 'adBreakHeartbeatParams'];
 
-  function stripAds(obj) {
+  // videoId -> when its player response arrived and how many ads came with it;
+  // only used by the [start] timing log below.
+  var playerResponses = {};
+
+  function handleResponse(obj) {
     if (!obj || typeof obj !== 'object') return obj;
-    for (var i = 0; i < AD_KEYS.length; i++) {
-      if (AD_KEYS[i] in obj) {
-        try { delete obj[AD_KEYS[i]]; } catch (e) {}
+    if (Array.isArray(obj)) {
+      // get_watch answers with a list: [{ playerResponse: ... }, ...]
+      for (var i = 0; i < obj.length && i < 10; i++) {
+        if (obj[i] && obj[i].playerResponse) handleResponse(obj[i].playerResponse);
+      }
+      return obj;
+    }
+    if (obj.videoDetails && obj.streamingData) {
+      playerResponses[obj.videoDetails.videoId] = {
+        at: Date.now(),
+        ads: (obj.adPlacements || []).length + (obj.adSlots || []).length
+      };
+    }
+    if (adBlockEnabled) {
+      for (var k = 0; k < AD_KEYS.length; k++) {
+        if (AD_KEYS[k] in obj) {
+          try { delete obj[AD_KEYS[k]]; } catch (e) {}
+        }
       }
     }
-    if (obj.playerResponse) stripAds(obj.playerResponse);
-    if (obj.player_response) stripAds(obj.player_response);
+    if (obj.playerResponse) handleResponse(obj.playerResponse);
+    if (obj.player_response) handleResponse(obj.player_response);
     return obj;
   }
 
   // Responses parsed in JS (XHR, inline JSON).
   var origParse = JSON.parse;
   JSON.parse = function() {
-    var out = origParse.apply(this, arguments);
-    if (isAdBlockEnabled()) stripAds(out);
-    return out;
+    return handleResponse(origParse.apply(this, arguments));
   };
 
   // Responses read via fetch().json() — that's native and never goes through
@@ -141,10 +161,7 @@ object FeedScript {
   if (window.Response && Response.prototype && Response.prototype.json) {
     var origJson = Response.prototype.json;
     Response.prototype.json = function() {
-      return origJson.apply(this, arguments).then(function(data) {
-        if (isAdBlockEnabled()) stripAds(data);
-        return data;
-      });
+      return origJson.apply(this, arguments).then(handleResponse);
     };
   }
 
@@ -155,9 +172,7 @@ object FeedScript {
     Object.defineProperty(window, 'ytInitialPlayerResponse', {
       configurable: true,
       get: function() { return initialPlayerResponse; },
-      set: function(value) {
-        initialPlayerResponse = isAdBlockEnabled() ? stripAds(value) : value;
-      }
+      set: function(value) { initialPlayerResponse = handleResponse(value); }
     });
   } catch (e) {}
 
@@ -168,7 +183,7 @@ object FeedScript {
     '[aria-label*="Skip ad"], [aria-label*="Παράλειψη"]';
 
   function skipVideoAd() {
-    if (!isAdBlockEnabled()) return;
+    if (!adBlockEnabled) return;
     if (!document.querySelector(AD_PLAYING_SELECTOR)) return;
 
     var skip = document.querySelector(AD_SKIP_SELECTOR);
@@ -199,7 +214,7 @@ object FeedScript {
   }
 
   function hideAds() {
-    if (!isAdBlockEnabled()) return;
+    if (!adBlockEnabled) return;
 
     var byTag = document.querySelectorAll(AD_TAG_SELECTOR);
     for (var i = 0; i < byTag.length; i++) {
@@ -281,7 +296,7 @@ object FeedScript {
   var ITEM_WRAPPER_SELECTOR = 'ytm-rich-section-renderer, ytm-rich-item-renderer, ytm-item-section-renderer > div';
 
   function applyFilter() {
-    var hide = isHideEnabled();
+    var hide = hideEnabled;
     var posts = document.querySelectorAll(POST_SELECTOR);
     for (var i = 0; i < posts.length; i++) {
       var el = posts[i];
@@ -440,6 +455,43 @@ object FeedScript {
     document.addEventListener(type, function(e) { logVideoEvent(type, e.target); }, true);
   });
 
+  // ---------------------------------------------------------------------------
+  // Where the time goes when a video starts, one line per video. Ordinary videos
+  // took a median 5.7s to receive their first byte of media while Shorts took
+  // 0.8s; if the wait turns out to follow 'ads', it's YouTube's server holding
+  // the stream back because the ad never played.
+  // ---------------------------------------------------------------------------
+  var lastTapAt = Math.round(performance.timeOrigin) || Date.now();
+  window.addEventListener('click', function(e) {
+    if (e.isTrusted) lastTapAt = Date.now();
+  }, true);
+
+  var videoStart = null;
+  document.addEventListener('loadstart', function(e) {
+    videoStart = { video: e.target, tap: lastTapAt, load: Date.now(), data: 0 };
+  }, true);
+  document.addEventListener('loadedmetadata', function(e) {
+    if (videoStart && videoStart.video === e.target) videoStart.data = Date.now();
+  }, true);
+  document.addEventListener('playing', function(e) {
+    var start = videoStart;
+    if (!start || start.video !== e.target || !start.data) return;
+    videoStart = null;
+    try {
+      var player = start.video.closest('.html5-video-player');
+      var data = player && player.getVideoData ? player.getVideoData() : null;
+      var response = data && playerResponses[data.video_id];
+      window.MyTubeNative.logDebug('MyTube[start]' +
+        ' tapToLoad=' + (start.load - start.tap) +
+        ' loadToData=' + (start.data - start.load) +
+        ' dataToPlaying=' + (Date.now() - start.data) +
+        ' responseToData=' + (response ? start.data - response.at : '?') +
+        ' ads=' + (response ? response.ads : '?') +
+        ' adblock=' + adBlockEnabled +
+        ' shorts=' + onShortsPage());
+    } catch (err) {}
+  }, true);
+
   // Report the video's shape so native only forces landscape on entering
   // fullscreen when the video is actually landscape — a portrait video (or a
   // Short) has to stay portrait.
@@ -566,7 +618,18 @@ object FeedScript {
     };
   })();
 
-  var observer = new MutationObserver(function() { tick(); });
+  // At most once per frame: a loading page changes the DOM hundreds of times, and
+  // each tick scans all of it. Running in the frame itself, rather than on a
+  // timer, keeps hidden items from flashing on screen first.
+  var tickScheduled = false;
+  var observer = new MutationObserver(function() {
+    if (tickScheduled) return;
+    tickScheduled = true;
+    requestAnimationFrame(function() {
+      tickScheduled = false;
+      tick();
+    });
+  });
   function startObserving() {
     if (document.body) {
       observer.observe(document.body, { childList: true, subtree: true });
@@ -580,7 +643,10 @@ object FeedScript {
   document.addEventListener('yt-navigate-finish', tick);
   setInterval(tick, 1500);
 
-  window.__mytubeApplyFilter = applyFilter;
+  window.__mytubeApplyFilter = function() {
+    readPreferences();
+    applyFilter();
+  };
 })();
 """
 }
