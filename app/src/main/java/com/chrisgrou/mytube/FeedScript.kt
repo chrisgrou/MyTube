@@ -141,7 +141,6 @@ object FeedScript {
       return obj;
     }
     if (obj.playabilityStatus) checkPlayability(obj);
-    if (obj.onResponseReceivedEndpoints || obj.onResponseReceivedCommands || obj.continuationContents) logReplies(obj);
     if (obj.videoDetails && obj.streamingData) {
       playerResponses[obj.videoDetails.videoId] = {
         at: Date.now(),
@@ -241,30 +240,6 @@ object FeedScript {
 
   function isRequestChanged(videoId) {
     return !!requestVariants[videoId] && requestVariants[videoId] !== 'gave-up';
-  }
-
-  // TEMPORARY: the page doesn't show who a reply without a name is for. This is to
-  // see whether what YouTube sends does (see section 50 of PROJECT_CONTENT.md).
-  function logReplies(response) {
-    try {
-      var found = [];
-      (function search(value, path) {
-        if (!value || typeof value !== 'object' || path.length > 14) return;
-        for (var key in value) {
-          if (/^comment(Renderer|ViewModel|EntityPayload)$/.test(key)) found.push([path.concat(key).join('.'), value[key]]);
-          search(value[key], path.concat(key));
-        }
-      })(response, []);
-      found.forEach(function(entry, i) {
-        var reply = entry[1];
-        var id = reply.commentId || (reply.properties || {}).commentId || '';
-        // The id of a reply is that of the comment it is under, a dot, and its own.
-        if (id && id.indexOf('.') < 0) return;
-        window.MyTubeNative.logDebug('MyTube[reply] ' + entry[0] + ' id=' + id + ' n=' + (reply.replyCount || 0) +
-          ' text=' + origStringify(((reply.contentText || {}).runs || []).slice(0, 3).map(function(run) { return run.text.slice(0, 20); })) +
-          (i ? '' : ' keys=' + Object.keys(reply).join()));
-      });
-    } catch (e) {}
   }
 
   var origStringify = JSON.stringify;
@@ -664,8 +639,8 @@ object FeedScript {
   // ---------------------------------------------------------------------------
   // Replies. YouTube lists them all in a row by date. One that answers another
   // starts with its author's name, so it can go under the last thing that author
-  // wrote before it. Those without a name stay at the first level: the page only
-  // tells how many answers a reply has, not which they are, and a wrong guess is
+  // wrote before it. Those without a name stay at the first level: YouTube only
+  // sends how many answers a reply has, not which they are, and a wrong guess is
   // worse than none.
   // ---------------------------------------------------------------------------
   function applyReplies() {
@@ -705,10 +680,6 @@ object FeedScript {
     }
     place(top, 0);
     setIfChanged(list, THREADED_ATTRIBUTE, threadedReplies ? '' : null);
-    if (list.mytubeLogged !== replies.length) {
-      list.mytubeLogged = replies.length;
-      try { window.MyTubeNative.logDebug('MyTube[reply] shown=' + replies.length); } catch (e) {}
-    }
   }
 
   // The comment whose menu was opened last, which is the one being replied to.
