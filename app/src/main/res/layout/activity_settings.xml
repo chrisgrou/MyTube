@@ -249,6 +249,14 @@
                     app:rowEndIcon="@drawable/ic_chevron_right" />
 
                 <com.chrisgrou.mytube.ui.SettingRow
+                    android:id="@+id/rowLinks"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    app:rowIcon="@drawable/ic_link"
+                    app:rowTitle="@string/pref_links_title"
+                    app:rowEndIcon="@drawable/ic_chevron_right" />
+
+                <com.chrisgrou.mytube.ui.SettingRow
                     android:id="@+id/rowHistory"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"

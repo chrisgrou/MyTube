@@ -48,6 +48,11 @@
     <string name="playback_action_next">Επόμενο βίντεο</string>
 
     <string name="pref_youtube_settings_title">Ρυθμίσεις YouTube</string>
+    <string name="pref_links_title">Links του YouTube</string>
+    <string name="links_all">Ανοίγουν στο MyTube</string>
+    <string name="links_some">Ανοίγουν στο MyTube %1$d από τις %2$d διευθύνσεις</string>
+    <string name="links_none">Δεν ανοίγουν στο MyTube</string>
+    <string name="share_no_link">Δεν βρέθηκε link του YouTube</string>
     <string name="section_history">Ιστορικό ενημερώσεων</string>
     <string name="history_empty">Δεν υπάρχει ακόμα ιστορικό ενημερώσεων σε αυτή τη συσκευή.</string>
 

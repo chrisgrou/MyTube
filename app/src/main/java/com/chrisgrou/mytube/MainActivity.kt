@@ -334,12 +334,17 @@ class MainActivity : AppCompatActivity() {
         youTubeUrlFrom(intent)?.let { webView.loadUrl(it) }
     }
 
-    /** The tapped URL, for a VIEW intent that opened the app via the link intent-filter. */
+    /** The YouTube link that was tapped in another app, or shared from it. */
     private fun youTubeUrlFrom(intent: Intent?): String? {
-        if (intent?.action != Intent.ACTION_VIEW) return null
-        val uri = intent.data ?: return null
-        cameFromAppSettings = intent.getBooleanExtra(EXTRA_FROM_APP_SETTINGS, false)
-        return if (uri.scheme == "http" || uri.scheme == "https") uri.toString() else null
+        val url = YouTubeLinks.from(intent)
+        if (url == null) {
+            if (intent?.action == Intent.ACTION_SEND) {
+                Toast.makeText(this, R.string.share_no_link, Toast.LENGTH_LONG).show()
+            }
+            return null
+        }
+        cameFromAppSettings = intent?.getBooleanExtra(EXTRA_FROM_APP_SETTINGS, false) == true
+        return url
     }
 
     /**

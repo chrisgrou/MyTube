@@ -554,6 +554,9 @@ object FeedScript {
       // The creator's heart falls under the buttons in YouTube's own layout, and leaves a gap.
       'html ytm-creator-heart-renderer { align-self: center; }',
       'html .YtmCreatorHeartRendererHeartWrapper { display: flex; height: 16px; }',
+      '.shortsLockupViewModelHostMetadataTitle[data-mytube-title]:not([data-mytube-title=""])::before { content: attr(data-mytube-title); ' +
+        'display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; ' +
+        'color: #fff; font-size: 14px; line-height: 19px; font-weight: 500; text-shadow: 0 0 4px rgba(0, 0, 0, 0.8); }',
       // Over a Short they cover all of it, and come up from the bottom in one go.
       SHORT_COMMENTS + ' { top: var(--mytube-comments-top, 0px) !important; ' +
         'height: calc(100% - var(--mytube-comments-top, 0px)) !important; transition: top 0.2s ease-out, height 0.2s ease-out; }',
@@ -818,6 +821,18 @@ object FeedScript {
     try { window.MyTubeNative.setCommentsCoverPage(cover); } catch (e) {}
   }
 
+  // On a channel's Shorts YouTube leaves the place of the title empty, and has it only
+  // in the label for screen readers: "title, 11 thousand views - play Short".
+  function applyShortTitles() {
+    var titles = document.querySelectorAll('.shortsLockupViewModelHostMetadataTitle[aria-label]');
+    for (var i = 0; i < titles.length; i++) {
+      var label = titles[i].getAttribute('aria-label');
+      var end = label.lastIndexOf(', ');
+      var title = titles[i].textContent.trim() || end <= 0 ? '' : label.slice(0, end);
+      if ((titles[i].getAttribute('data-mytube-title') || '') !== title) titles[i].setAttribute('data-mytube-title', title);
+    }
+  }
+
   // Android's back: closes what is open over a Short, one thing at a time. False if
   // there was nothing, for the app to go back as usual.
   var scrimPressed = null;
@@ -924,6 +939,7 @@ object FeedScript {
     try { applyPageStyle(); } catch (e) { console.error('MyTube applyPageStyle failed', e); }
     try { applyFilter(); } catch (e) { console.error('MyTube applyFilter failed', e); }
     try { applyReplies(); } catch (e) { console.error('MyTube applyReplies failed', e); }
+    try { applyShortTitles(); } catch (e) { console.error('MyTube applyShortTitles failed', e); }
     try { reportCommentsCoverPage(); } catch (e) { console.error('MyTube reportCommentsCoverPage failed', e); }
     try { applyReplyBox(); } catch (e) { console.error('MyTube applyReplyBox failed', e); }
     try { hideAds(); } catch (e) { console.error('MyTube hideAds failed', e); }

@@ -71,6 +71,7 @@ class SettingsActivity : AppCompatActivity() {
         findViewById<SettingRow>(R.id.rowFastStart)
             .bindSwitch(prefs.fastStart) { prefs.fastStart = it }
         findViewById<View>(R.id.rowYouTubeSettings).setOnClickListener { openYouTubeSettings() }
+        findViewById<View>(R.id.rowLinks).setOnClickListener { YouTubeLinks.openSystemSettings(this) }
         findViewById<View>(R.id.rowHistory).setOnClickListener { showHistory() }
         findViewById<View>(R.id.rowDebugLog).setOnClickListener { copyDebugLogToClipboard() }
 
@@ -82,7 +83,8 @@ class SettingsActivity : AppCompatActivity() {
         super.onResume()
         rowQuality.summary = VideoQuality.fromId(prefs.videoQuality).label
         rowHome.summary = getString(prefs.homeLayout.label)
-        // May have changed in TvPairingActivity.
+        // May have changed in Android's settings, or in TvPairingActivity.
+        findViewById<SettingRow>(R.id.rowLinks).summary = YouTubeLinks.status(this).orEmpty()
         showTv()
     }
 
