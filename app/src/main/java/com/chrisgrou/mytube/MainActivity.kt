@@ -31,7 +31,6 @@ import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.FrameLayout
-import android.widget.ImageButton
 import android.widget.ProgressBar
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
@@ -41,7 +40,6 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
-import androidx.core.view.updateLayoutParams
 import androidx.lifecycle.Lifecycle
 import androidx.swiperefreshlayout.widget.SwipeRefreshLayout
 import com.chrisgrou.mytube.cast.Tv
@@ -51,7 +49,6 @@ import com.chrisgrou.mytube.cast.TvRemoteSheet
 import com.chrisgrou.mytube.cast.fetchTitleAndChannel
 import com.chrisgrou.mytube.ui.showChoiceSheet
 import java.util.Locale
-import kotlin.math.roundToInt
 
 const val HOME_URL = "https://m.youtube.com/"
 /** Path of YouTube's own Settings page (confirmed from a captured page snapshot). */
@@ -68,7 +65,6 @@ class MainActivity : AppCompatActivity() {
     private var customViewCallback: WebChromeClient.CustomViewCallback? = null
     private var fullscreenContainer: PlayerGestureLayout? = null
     private lateinit var buttonSettings: View
-    private lateinit var buttonCast: ImageButton
 
     private lateinit var tvCast: TvCast
 
@@ -86,10 +82,10 @@ class MainActivity : AppCompatActivity() {
     private var keepPagePausedUntil = 0L
 
     private var keyboardOpen = false
-    private var commentsCoverPage = false
 
-    /** Free place in YouTube's header, in dp from the right; -1 for none. */
-    private var headerSpace = -1
+    /** What the page's Cast button shows; read from the page's thread too. */
+    @Volatile
+    private var castState = ""
 
     /** To tell a video that was just opened from more news about the same one. */
     private var lastVideoId: String? = null
@@ -154,9 +150,6 @@ class MainActivity : AppCompatActivity() {
         buttonSettings.setOnClickListener {
             if (!returnToAppSettings()) startActivity(Intent(this, SettingsActivity::class.java))
         }
-        buttonCast = findViewById(R.id.buttonCast)
-        buttonCast.visibility = View.GONE
-        buttonCast.setOnClickListener { onCastButtonPressed() }
         tvCast = TvCast(
             deviceName = Build.MODEL,
             deviceId = Prefs(this).castDeviceId,
@@ -165,6 +158,7 @@ class MainActivity : AppCompatActivity() {
             describeVideo = ::fetchTitleAndChannel,
             listener = castListener,
         )
+        updateCastState()
 
         swipeRefresh.setColorSchemeResources(R.color.youtube_red)
         swipeRefresh.setOnRefreshListener { webView.reload() }
@@ -184,7 +178,6 @@ class MainActivity : AppCompatActivity() {
             val keyboard = insets.getInsets(WindowInsetsCompat.Type.ime())
             view.setPadding(bars.left, bars.top, bars.right, maxOf(bars.bottom, keyboard.bottom))
             keyboardOpen = insets.isVisible(WindowInsetsCompat.Type.ime())
-            updateNativeButtons()
             WindowInsetsCompat.CONSUMED
         }
         ViewCompat.requestApplyInsets(rootContainer)
@@ -196,17 +189,11 @@ class MainActivity : AppCompatActivity() {
                 onLeaveYouTubeSettings = ::returnToAppSettings,
                 onShowKeyboard = ::showKeyboard,
                 onShortPanelOpen = { open -> shortPanelOpen = open },
-                onCommentsCoverPage = { cover ->
-                    commentsCoverPage = cover
-                    updateNativeButtons()
-                },
                 onPlaybackChanged = ::onPageReport,
                 onVideoAspectChanged = { isPortrait -> lastVideoIsPortrait = isPortrait },
                 onOpenChannel = ::openChannel,
-                onHeaderSpace = { dp ->
-                    headerSpace = dp
-                    updateNativeButtons()
-                },
+                castState = { castState },
+                onOpenCast = ::onCastButtonPressed,
             )
         )
 
@@ -231,9 +218,7 @@ class MainActivity : AppCompatActivity() {
 
             override fun onPageStarted(view: WebView, url: String?, favicon: Bitmap?) {
                 super.onPageStarted(view, url, favicon)
-                commentsCoverPage = false
                 shortPanelOpen = false
-                headerSpace = -1
             }
 
             override fun onPageFinished(view: WebView, url: String?) {
@@ -241,7 +226,7 @@ class MainActivity : AppCompatActivity() {
                 view.evaluateJavascript(FeedScript.SCRIPT, null)
                 swipeRefresh.isRefreshing = false
                 swipeRefresh.isEnabled = true
-                updateNativeButtons()
+                updateSettingsButton()
             }
 
             // YouTube navigates to its own Settings page (and elsewhere) mostly via
@@ -249,7 +234,7 @@ class MainActivity : AppCompatActivity() {
             // misses it — this fires on both kinds of navigation.
             override fun doUpdateVisitedHistory(view: WebView, url: String?, isReload: Boolean) {
                 super.doUpdateVisitedHistory(view, url, isReload)
-                updateNativeButtons()
+                updateSettingsButton()
                 castNewVideo()
             }
         }
@@ -326,11 +311,11 @@ class MainActivity : AppCompatActivity() {
                 onLeaveYouTubeSettings = { false },
                 onShowKeyboard = {},
                 onShortPanelOpen = {},
-                onCommentsCoverPage = {},
                 onPlaybackChanged = {},
                 onVideoAspectChanged = {},
                 onOpenChannel = { false },
-                onHeaderSpace = {},
+                castState = { castState },
+                onOpenCast = ::onCastButtonPressed,
             ),
             isAdBlockEnabled = { adBlockEnabled },
             onProgress = ::showProgress,
@@ -340,7 +325,6 @@ class MainActivity : AppCompatActivity() {
                 webView.loadUrl(next)
             },
         ).also { it.open(url) }
-        updateNativeButtons()
     }
 
     private fun closeChannel(resume: Boolean = true) {
@@ -349,7 +333,6 @@ class MainActivity : AppCompatActivity() {
         page.close(animate = resume)
         webView.requestFocus()
         if (resume && resumeAfterChannel) controlPage("play")
-        updateNativeButtons()
     }
 
     private fun showProgress(progress: Int) {
@@ -392,34 +375,29 @@ class MainActivity : AppCompatActivity() {
     /**
      * The Settings button is only shown on YouTube's own Settings page, as the way
      * in should FeedScript.kt ever fail to take over YouTube's button to it —
-     * elsewhere it would just be another floating button competing with the
-     * feed — and the Cast button in the free space of YouTube's header (so not when
-     * that's hidden, or taken up by the search box).
+     * elsewhere it would just be another floating button competing with the feed.
      *
      * Driven purely by the WebView's current URL, so it doesn't depend on
      * anything about the page's DOM (unlike three earlier, all failed, attempts
      * to inject a row into the Settings page — see FeedScript.kt's git history).
      */
-    private fun updateNativeButtons() {
+    private fun updateSettingsButton() {
         buttonSettings.visibility =
             if (isOnYouTubeSettings()) View.VISIBLE else View.GONE
+    }
 
-        val connected = tvCast.connectedTv != null
-        val onVideo = videoIdOnPage() != null
-        // Elsewhere only for those who have a TV, and to choose it before the video.
-        val hasPlace = onVideo ||
-            headerSpace >= 0 && !isOnYouTubeSettings() && (connected || Prefs(this).tvs.isNotEmpty())
-        val showCast = hasPlace && !keyboardOpen && !autoLandscapeActive && !commentsCoverPage && channelPage == null
-        buttonCast.visibility = if (showCast) View.VISIBLE else View.GONE
-        if (showCast) {
-            val space = if (onVideo) VIDEO_HEADER_SPACE_DP else headerSpace
-            buttonCast.updateLayoutParams<ViewGroup.MarginLayoutParams> {
-                marginEnd = (space * resources.displayMetrics.density).roundToInt()
-            }
+    /** For the Cast button, which is in the page's header: see CAST_CSS in FeedScript.kt. */
+    private fun updateCastState() {
+        val state = when {
+            tvCast.connectedTv != null -> "connected"
+            Prefs(this).tvs.isNotEmpty() -> "paired"
+            else -> ""
         }
-        buttonCast.setImageResource(if (connected) R.drawable.ic_cast_connected else R.drawable.ic_cast)
-        // Like YouTube's: white over a Short, otherwise by the theme.
-        buttonCast.setColorFilter(getColor(if (isDarkTheme() || isOnShort()) R.color.white else R.color.black))
+        if (state == castState) return
+        castState = state
+        for (page in listOfNotNull(webView, channelPage?.webView)) {
+            page.evaluateJavascript("window.__mytubeSetCastState && window.__mytubeSetCastState('$state');", null)
+        }
     }
 
     private fun isOnYouTubeSettings() = webView.url?.let { Uri.parse(it).path } == SETTINGS_PAGE_PATH
@@ -558,7 +536,7 @@ class MainActivity : AppCompatActivity() {
 
     private val castListener = object : TvCast.Listener {
         override fun onCastConnected() {
-            updateNativeButtons()
+            updateCastState()
             if (videoIdOnPage() != null) castVideoOnPage()
             else showMessage(getString(R.string.cast_connected, tvCast.connectedTv?.name))
         }
@@ -570,7 +548,7 @@ class MainActivity : AppCompatActivity() {
             holdPageVisible(false)
             if (showInNotification(info)) playbackServiceRunning = true
             tvRemote?.show(info)
-            updateNativeButtons()
+            updateCastState()
         }
 
         override fun onTvNotAnswering() = showMessage(getString(R.string.cast_not_answering))
@@ -583,7 +561,7 @@ class MainActivity : AppCompatActivity() {
                 // In case another video is playing on the phone.
                 updatePlaybackService(pageInfo)
             }
-            updateNativeButtons()
+            updateCastState()
             when (reason) {
                 TvCast.End.DISCONNECTED -> {}
                 TvCast.End.TV_CLOSED -> showMessage(getString(R.string.cast_tv_closed))
@@ -652,7 +630,6 @@ class MainActivity : AppCompatActivity() {
         if (autoLandscapeActive) {
             autoLandscapeActive = false
             setAutoLandscapeStyling(false)
-            updateNativeButtons()
         }
 
         // Already sideways: leave the orientation to the sensor, so that turning
@@ -776,9 +753,6 @@ class MainActivity : AppCompatActivity() {
     private val handler = Handler(Looper.getMainLooper())
 
     companion object {
-        /** Search and menu, 48dp each. */
-        private const val VIDEO_HEADER_SPACE_DP = 96
-
         private const val STOP_SERVICE_DELAY_MS = 45_000L
         private const val STOP_SERVICE_DELAY_BACKGROUND_MS = 10 * 60_000L
 
@@ -923,7 +897,7 @@ class MainActivity : AppCompatActivity() {
             null
         )
         // A TV may have been added or removed there.
-        updateNativeButtons()
+        updateCastState()
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
@@ -1085,7 +1059,6 @@ class MainActivity : AppCompatActivity() {
             if (active) hide(WindowInsetsCompat.Type.systemBars()) else show(WindowInsetsCompat.Type.systemBars())
         }
         setAutoLandscapeStyling(active)
-        updateNativeButtons()
     }
 
     /**

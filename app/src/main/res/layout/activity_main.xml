@@ -47,17 +47,4 @@
         app:iconPadding="8dp"
         app:iconSize="20dp" />
 
-    <!-- In the free space of YouTube's header (48dp high), left of its search and
-         menu buttons, 48dp each. It looks like one of them. -->
-    <ImageButton
-        android:id="@+id/buttonCast"
-        android:layout_width="48dp"
-        android:layout_height="48dp"
-        android:layout_gravity="top|end"
-        android:layout_marginEnd="96dp"
-        android:background="?attr/selectableItemBackgroundBorderless"
-        android:contentDescription="@string/cast_button"
-        android:scaleType="center"
-        android:src="@drawable/ic_cast" />
-
 </FrameLayout>

@@ -525,6 +525,60 @@ object FeedScript {
     ].join('\n');
   })();
 
+  // The Cast button, as part of YouTube's own search button and to the left of it. So it
+  // comes, moves and goes in the same frame as the rest of the header, which nothing
+  // drawn over the page or added to it afterwards does. Its icon waits for the search
+  // icon, which YouTube puts in the button a moment later. See onCastTouch for presses.
+  var CAST_ATTRIBUTE = 'data-mytube-cast';
+  var CAST_ANCHOR = 'ytm-mobile-topbar-renderer button.topbar-button-search-button, .ytTopBarViewModelSearchButton button';
+  var CAST_PX = 48;
+  var CAST_CSS = (function() {
+    function icon(more) {
+      return 'url("data:image/svg+xml,' + encodeURIComponent(
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">' +
+        '<path fill="none" stroke="#000" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M3 8.5V6.5C3 5.67 3.67 5 4.5 5H19.5C20.33 5 21 5.67 21 6.5V17.5C21 18.33 20.33 19 19.5 19H14.5M3 15.5C4.93 15.5 6.5 17.07 6.5 19M3 12C6.87 12 10 15.13 10 19"/>' +
+        '<path d="M2.9 18.1a1 1 0 1 0 0.01 0z' + more + '"/></svg>') + '")';
+    }
+    var button = 'html[' + CAST_ATTRIBUTE + '] :is(' + CAST_ANCHOR + ')';
+    return [
+      button + ' { position: relative; margin-left: ' + CAST_PX + 'px; }',
+      button + ':has(svg)::before { content: ""; position: absolute; left: -' + CAST_PX + 'px; top: 0; ' +
+        'width: ' + CAST_PX + 'px; height: 100%; background: currentColor; ' +
+        '-webkit-mask: var(--mytube-cast-icon) center / 24px no-repeat; }',
+      'html { --mytube-cast-icon: ' + icon('') + '; }',
+      'html[' + CAST_ATTRIBUTE + '="connected"] { --mytube-cast-icon: ' + icon('M6 8H18V16H12.6C11.6 13 9.2 10.6 6 9.6z') + '; }'
+    ].join('\n');
+  })();
+
+  // '' without a TV, 'paired' or 'connected'.
+  var castState = '';
+  try { castState = window.MyTubeNative.getCastState() || ''; } catch (e) {}
+  window.__mytubeSetCastState = function(state) {
+    castState = state;
+    applyCast();
+  };
+  function applyCast() {
+    // Outside of videos only for those who have a TV, and to choose it before the video.
+    var shown = castState || location.pathname === '/watch' || onShortsPage();
+    setRootAttribute(CAST_ATTRIBUTE, shown && location.pathname !== '/select_site' ? castState || 'none' : null);
+  }
+
+  // What's pressed is the search button, but to the left of where it starts.
+  function onCastTouch(e) {
+    var button = e.target && e.target.closest && e.target.closest(CAST_ANCHOR);
+    if (!button || !document.documentElement.hasAttribute(CAST_ATTRIBUTE)) return;
+    var x = (e.changedTouches ? e.changedTouches[0] : e).clientX;
+    var left = button.getBoundingClientRect().left;
+    if (x >= left || x < left - CAST_PX) return;
+    e.stopImmediatePropagation();
+    if (e.type !== 'click') return;
+    e.preventDefault();
+    try { window.MyTubeNative.openCast(); } catch (err) {}
+  }
+  ['touchstart', 'touchend', 'pointerdown', 'pointerup', 'mousedown', 'mouseup', 'click'].forEach(function(type) {
+    window.addEventListener(type, onCastTouch, { capture: true, passive: type !== 'click' });
+  });
+
   // Portrait only: sideways, the player takes up the page.
   var WATCH_CSS = (function() {
     var all = 'html[' + WATCH_ATTRIBUTE + '] ';
@@ -846,67 +900,21 @@ object FeedScript {
     } else {
       setCommentsTop(drag.panel, drag.from);
     }
-    reportCommentsCoverPage();
+    reportShortPanel();
   }
   window.addEventListener('touchend', endCommentsDrag, { capture: true, passive: true });
   window.addEventListener('touchcancel', endCommentsDrag, { capture: true, passive: true });
 
   // The Cast button is the app's, so it would be on top of the comments.
-  var commentsCoverPage = false;
   var shortPanelOpen = false;
   var SHORT_PANEL = 'body.page-shorts[engagement-panel-open] ytm-engagement-panel.is-shorts-style';
-  function reportCommentsCoverPage() {
+  function reportShortPanel() {
     var open = !!document.querySelector(SHORT_PANEL);
     if (open !== shortPanelOpen) {
       shortPanelOpen = open;
       try { window.MyTubeNative.setShortPanelOpen(open); } catch (e) {}
     }
-    var panel = document.querySelector(SHORT_COMMENTS);
-    var cover = !!panel && commentsTop(panel) !== COMMENTS_HALF;
-    if (cover === commentsCoverPage) return;
-    commentsCoverPage = cover;
-    try { window.MyTubeNative.setCommentsCoverPage(cover); } catch (e) {}
   }
-
-  // For the native Cast button, which has the place left of the header's own buttons:
-  // how far from the right they start, or -1 without a header or a free place in it.
-  // They differ from page to page, and the header slides out while scrolling down.
-  var headerSpace = null;
-  function reportHeaderSpace() {
-    var space = findHeaderSpace();
-    if (space === headerSpace) return;
-    headerSpace = space;
-    try { window.MyTubeNative.setHeaderSpace(space); } catch (e) {}
-  }
-  function findHeaderSpace() {
-    var header = document.querySelector('ytm-mobile-topbar-renderer');
-    if (!header || header.classList.contains('out')) return -1;
-    var boxes = [];
-    header.querySelectorAll('button, a, input').forEach(function(e) { boxes.push(e.getBoundingClientRect()); });
-    var texts = document.createTreeWalker(header, NodeFilter.SHOW_TEXT);
-    while (texts.nextNode()) {
-      if (!texts.currentNode.data.trim()) continue;
-      var range = document.createRange();
-      range.selectNode(texts.currentNode);
-      boxes.push(range.getBoundingClientRect());
-    }
-    boxes = boxes.filter(function(box) { return box.width > 0 && box.height > 0; });
-    var edge = window.innerWidth;
-    boxes.forEach(function(box) { if (box.left > window.innerWidth / 2) edge = Math.min(edge, box.left); });
-    var taken = boxes.some(function(box) { return box.left < edge && box.right > edge - CAST_BUTTON_PX; });
-    return taken ? -1 : Math.round(window.innerWidth - edge);
-  }
-  var CAST_BUTTON_PX = 48;
-  var headerCheckScheduled = false;
-  window.addEventListener('scroll', function() {
-    if (headerCheckScheduled) return;
-    headerCheckScheduled = true;
-    // Once YouTube has also seen it, and decided about the header.
-    setTimeout(function() {
-      headerCheckScheduled = false;
-      reportHeaderSpace();
-    }, 60);
-  }, { passive: true });
 
   // On a channel's Shorts YouTube leaves the place of the title empty, and has it only
   // in the label for screen readers: "title, 11 thousand views - play Short".
@@ -1014,10 +1022,11 @@ object FeedScript {
     setRootAttribute(HOME_ATTRIBUTE, location.pathname === '/' ? homeLayout : null);
     setRootAttribute(WATCH_ATTRIBUTE, location.pathname === '/watch' ? '' : null);
     setRootAttribute(HIDE_ATTRIBUTE, hiddenElements || null);
+    applyCast();
     if (!document.getElementById('mytube-page-style')) {
       var style = document.createElement('style');
       style.id = 'mytube-page-style';
-      style.textContent = HOME_CSS + WATCH_CSS + COMMENTS_CSS + REPLY_CSS + HIDE_CSS;
+      style.textContent = HOME_CSS + WATCH_CSS + COMMENTS_CSS + REPLY_CSS + HIDE_CSS + '\n' + CAST_CSS;
       (document.head || document.documentElement).appendChild(style);
     }
   }
@@ -1027,8 +1036,7 @@ object FeedScript {
     try { applyFilter(); } catch (e) { console.error('MyTube applyFilter failed', e); }
     try { applyReplies(); } catch (e) { console.error('MyTube applyReplies failed', e); }
     try { applyShortTitles(); } catch (e) { console.error('MyTube applyShortTitles failed', e); }
-    try { reportHeaderSpace(); } catch (e) { console.error('MyTube reportHeaderSpace failed', e); }
-    try { reportCommentsCoverPage(); } catch (e) { console.error('MyTube reportCommentsCoverPage failed', e); }
+    try { reportShortPanel(); } catch (e) { console.error('MyTube reportShortPanel failed', e); }
     try { applyReplyBox(); } catch (e) { console.error('MyTube applyReplyBox failed', e); }
     try { hideAds(); } catch (e) { console.error('MyTube hideAds failed', e); }
     try { skipVideoAd(); } catch (e) { console.error('MyTube skipVideoAd failed', e); }

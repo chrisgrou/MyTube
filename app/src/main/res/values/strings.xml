@@ -22,7 +22,6 @@
     <string name="tv_pair_wrong_code">Καμία TV δεν έχει αυτόν τον κωδικό</string>
     <string name="tv_pair_failed">Δεν υπάρχει σύνδεση με το YouTube</string>
 
-    <string name="cast_button">Αναπαραγωγή στην TV</string>
     <string name="cast_choose_title">Σύνδεση με TV</string>
     <string name="cast_choose_with_video">Το βίντεο θα συνεχίσει στην TV που θα διαλέξεις.</string>
     <string name="cast_choose_first">Μετά διάλεξε βίντεο και θα παίξει εκεί.</string>

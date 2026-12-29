@@ -21,12 +21,12 @@ class WebAppInterface(
     private val onSetPullToRefreshAllowed: (Boolean) -> Unit,
     private val onLeaveYouTubeSettings: () -> Boolean,
     private val onShowKeyboard: () -> Unit,
-    private val onCommentsCoverPage: (Boolean) -> Unit,
     private val onShortPanelOpen: (Boolean) -> Unit,
     private val onPlaybackChanged: (PlaybackInfo) -> Unit,
     private val onVideoAspectChanged: (isPortrait: Boolean) -> Unit,
     private val onOpenChannel: (url: String) -> Boolean,
-    private val onHeaderSpace: (dp: Int) -> Unit,
+    private val castState: () -> String,
+    private val onOpenCast: () -> Unit,
 ) {
 
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -91,15 +91,13 @@ class WebAppInterface(
         mainHandler.post { onShortPanelOpen(open) }
     }
 
-    /** Where YouTube's header has a free place for a button, from the right; -1 for nowhere. */
+    /** '' without a TV, "paired" or "connected"; changes come through __mytubeSetCastState. */
     @JavascriptInterface
-    fun setHeaderSpace(dp: Int) {
-        mainHandler.post { onHeaderSpace(dp) }
-    }
+    fun getCastState(): String = castState()
 
     @JavascriptInterface
-    fun setCommentsCoverPage(cover: Boolean) {
-        mainHandler.post { onCommentsCoverPage(cover) }
+    fun openCast() {
+        mainHandler.post { onOpenCast() }
     }
 
     /** For the back arrow of YouTube's settings; false if the page is to go back by itself. */
