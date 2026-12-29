@@ -1289,7 +1289,6 @@ object FeedScript {
   // the touch now.
   window.__mytubeArmFullscreen = function() {
     if (location.pathname !== '/watch' || document.fullscreenElement) return 'skip';
-    if (window.innerWidth <= window.innerHeight) return 'wait';
     var video = findActiveVideo();
     if (!video) return 'wait';
     // A square one does go fullscreen: sideways, the page cuts off its bottom.
@@ -1297,6 +1296,15 @@ object FeedScript {
     if (!document.querySelector(FULLSCREEN_BUTTON_SELECTOR)) return 'wait';
     fullscreenArmedUntil = Date.now() + ARM_WINDOW_MS;
     return 'armed';
+  };
+
+  // Whether the video has taken up the screen, sideways.
+  window.__mytubeFullscreenReady = function() {
+    if (!document.fullscreenElement || window.innerWidth <= window.innerHeight) return false;
+    var video = findActiveVideo();
+    if (!video) return false;
+    var box = video.getBoundingClientRect();
+    return box.width >= window.innerWidth - 2 || box.height >= window.innerHeight - 2;
   };
 
   // Called by native when entering or leaving "auto-landscape", the fallback for

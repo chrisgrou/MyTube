@@ -18,6 +18,7 @@ import android.provider.Settings
 import android.view.InputDevice
 import android.view.KeyEvent
 import android.view.MotionEvent
+import android.view.OrientationEventListener
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
@@ -100,6 +101,7 @@ class MainActivity : AppCompatActivity() {
 
     /** Hides the page between turning the phone sideways and fullscreen. */
     private var rotationCover: View? = null
+    private var coveredAt = 0L
     private val removeRotationCover = Runnable { hideRotationCover() }
 
     /** Fullscreen entered with the phone already sideways: turning it back leaves it. */
@@ -553,11 +555,9 @@ class MainActivity : AppCompatActivity() {
                 ViewGroup.LayoutParams.MATCH_PARENT
             )
         )
-        rotationCover?.let { cover ->
-            cover.bringToFront()
-            handler.removeCallbacks(removeRotationCover)
-            handler.postDelayed(removeRotationCover, ROTATION_COVER_LINGER_MS)
-        }
+        stopHoldingUpright()
+        rotationCover?.bringToFront()
+        uncoverWhen("window.__mytubeFullscreenReady && window.__mytubeFullscreenReady()")
         // Deliberately NOT hiding the WebView (no visibility = View.GONE here):
         // the opaque fullscreen container already covers it completely, and
         // marking the WebView not-shown makes Chromium treat its page as
@@ -629,7 +629,11 @@ class MainActivity : AppCompatActivity() {
 
         WindowInsetsControllerCompat(window, window.decorView)
             .show(WindowInsetsCompat.Type.systemBars())
-        requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+        if (isLandscape() && !isInMultiWindowMode && phoneTurned.canDetectOrientation()) {
+            holdUpright()
+        } else {
+            requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+        }
 
         // Hand brightness back to the system rather than pinning whatever the
         // user swiped to during that one video.
@@ -638,6 +642,49 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+
+    /**
+     * Fullscreen left with the phone still sideways: the page is only for upright,
+     * as sideways YouTube puts a column next to the video. Left to the sensor it
+     * would turn right back (and into fullscreen), so that waits until the phone
+     * itself is upright.
+     */
+    private fun holdUpright() {
+        showRotationCover()
+        requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+        holdingUpright = true
+        phoneTurned.enable()
+    }
+
+    private fun stopHoldingUpright() {
+        holdingUpright = false
+        phoneTurned.disable()
+        handler.removeCallbacks(backToSensor)
+        backToSensorPending = false
+    }
+
+    private var holdingUpright = false
+    private var backToSensorPending = false
+    private val backToSensor = Runnable {
+        stopHoldingUpright()
+        requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+    }
+
+    private val phoneTurned by lazy {
+        object : OrientationEventListener(this) {
+            override fun onOrientationChanged(degrees: Int) = onPhoneTurned(degrees)
+        }
+    }
+
+    /** [degrees] from upright, clockwise, or -1 when lying flat, which says nothing. */
+    private fun onPhoneTurned(degrees: Int) {
+        if (!holdingUpright || degrees < 0) return
+        val upright = degrees <= UPRIGHT_DEGREES || degrees >= 360 - UPRIGHT_DEGREES
+        if (upright == backToSensorPending) return
+        backToSensorPending = upright
+        // Android takes a moment to notice too, and would still turn it sideways.
+        if (upright) handler.postDelayed(backToSensor, UPRIGHT_MS) else handler.removeCallbacks(backToSensor)
+    }
 
     private fun keepScreenOn(keepOn: Boolean) {
         if (keepOn) {
@@ -664,8 +711,12 @@ class MainActivity : AppCompatActivity() {
         private const val ROTATION_MAX_TAPS = 3
         private const val ROTATION_FALLBACK_MS = 2_000L
         private const val ROTATION_GIVE_UP_MS = 10_000L
-        /** For the page to lay itself out in fullscreen. */
-        private const val ROTATION_COVER_LINGER_MS = 200L
+        /** The most the page gets to lay itself out, before it's shown anyway. */
+        private const val UNCOVER_MAX_MS = 300L
+        private const val UNCOVER_POLL_MS = 16L
+
+        private const val UPRIGHT_DEGREES = 20
+        private const val UPRIGHT_MS = 400L
 
         // Hosts (and their subdomains) that stay inside the WebView — the
         // app's own navigation (youtube.com itself) and Google's sign-in flow
@@ -776,8 +827,14 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    override fun onPause() {
+        super.onPause()
+        phoneTurned.disable()
+    }
+
     override fun onResume() {
         super.onResume()
+        if (holdingUpright) phoneTurned.enable()
         adBlockEnabled = Prefs(this).blockAds
         // Picks up a filter toggle change made in Settings without a full reload.
         webView.evaluateJavascript(
@@ -813,9 +870,11 @@ class MainActivity : AppCompatActivity() {
             rotationTaps = 0
             if (channelPage != null) return
             if (isOnVideoPage() && lastVideoIsPortrait != true) showRotationCover()
-            handler.postDelayed(rotationFullscreenRunnable, ROTATION_POLL_MS)
+            // Without waiting for the page to be laid out sideways: that would only be
+            // seen as a longer black screen, with the video going on behind it.
+            attemptFullscreenAfterRotation()
         } else {
-            hideRotationCover()
+            uncoverWhen("!document.fullscreenElement && innerWidth < innerHeight")
             setAutoLandscape(false)
         }
     }
@@ -882,13 +941,38 @@ class MainActivity : AppCompatActivity() {
             FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
         )
         rotationCover = cover
+        coveredAt = SystemClock.uptimeMillis()
         // Whatever happens to the page, it doesn't stay black.
         handler.postDelayed(removeRotationCover, ROTATION_FALLBACK_MS + ROTATION_TAP_MS)
     }
 
+    /** Shows the page as soon as [ready], a script, says it's in its new shape. */
+    private fun uncoverWhen(ready: String) {
+        val cover = rotationCover ?: return
+        handler.removeCallbacks(removeRotationCover)
+        handler.postDelayed(removeRotationCover, UNCOVER_MAX_MS)
+        fun ask() {
+            if (rotationCover !== cover) return
+            webView.evaluateJavascript(ready) { result ->
+                if (rotationCover !== cover) return@evaluateJavascript
+                if (result == "true") {
+                    // Laid out, and drawn a frame later.
+                    handler.removeCallbacks(removeRotationCover)
+                    handler.postDelayed(removeRotationCover, UNCOVER_POLL_MS)
+                } else {
+                    handler.postDelayed(::ask, UNCOVER_POLL_MS)
+                }
+            }
+        }
+        ask()
+    }
+
     private fun hideRotationCover() {
         handler.removeCallbacks(removeRotationCover)
-        rotationCover?.let { (window.decorView as FrameLayout).removeView(it) }
+        rotationCover?.let {
+            (window.decorView as FrameLayout).removeView(it)
+            DebugLog.add("MyTube[rotate] black for ${SystemClock.uptimeMillis() - coveredAt}ms")
+        }
         rotationCover = null
     }
 
