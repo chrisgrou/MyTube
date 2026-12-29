@@ -545,6 +545,10 @@ object FeedScript {
       button + ':has(svg)::before { content: ""; position: absolute; left: -' + CAST_PX + 'px; top: 0; ' +
         'width: ' + CAST_PX + 'px; height: 100%; background: currentColor; ' +
         '-webkit-mask: var(--mytube-cast-icon) center / 24px no-repeat; }',
+      // Third from the right, so that the other two are where they are on other pages.
+      // 40px wide, unlike them.
+      '.mobile-topbar-header-content > ytm-button-renderer:is(.icon-settings, :has(> a[href^="/select_site"])) ' +
+        '{ order: -1; margin: 0 4px; }',
       'html { --mytube-cast-icon: ' + icon('') + '; }',
       'html[' + CAST_ATTRIBUTE + '="connected"] { --mytube-cast-icon: ' + icon('M6 8H18V16H12.6C11.6 13 9.2 10.6 6 9.6z') + '; }'
     ].join('\n');
