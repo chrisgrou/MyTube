@@ -1292,7 +1292,8 @@ object FeedScript {
     if (window.innerWidth <= window.innerHeight) return 'wait';
     var video = findActiveVideo();
     if (!video) return 'wait';
-    if (video.videoHeight >= video.videoWidth) return 'skip';
+    // A square one does go fullscreen: sideways, the page cuts off its bottom.
+    if (video.videoHeight > video.videoWidth) return 'skip';
     if (!document.querySelector(FULLSCREEN_BUTTON_SELECTOR)) return 'wait';
     fullscreenArmedUntil = Date.now() + ARM_WINDOW_MS;
     return 'armed';
