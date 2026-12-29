@@ -13,8 +13,8 @@
     <string name="pref_quality_summary">Ισχύει σε κάθε βίντεο που ανοίγεις.</string>
 
     <string name="pref_tv_title">Τηλεόραση</string>
-    <string name="pref_tv_replace">Σύνδεση άλλης TV</string>
-    <string name="pref_tv_forget">Αφαίρεση</string>
+    <string name="pref_tv_add">Σύνδεση άλλης TV</string>
+    <string name="pref_tv_forget">Αφαίρεση: %1$s</string>
 
     <string name="tv_pair_title">Σύνδεση TV</string>
     <string name="tv_pair_hint">Κωδικός TV</string>
@@ -23,6 +23,11 @@
     <string name="tv_pair_failed">Δεν υπάρχει σύνδεση με το YouTube</string>
 
     <string name="cast_button">Αναπαραγωγή στην TV</string>
+    <string name="cast_choose_title">Σύνδεση με TV</string>
+    <string name="cast_choose_with_video">Το βίντεο θα συνεχίσει στην TV που θα διαλέξεις.</string>
+    <string name="cast_choose_first">Μετά διάλεξε βίντεο και θα παίξει εκεί.</string>
+    <string name="cast_connected">Συνδέθηκε με %1$s. Διάλεξε βίντεο.</string>
+    <string name="cast_connected_summary">Συνδεδεμένη. Όποιο βίντεο ανοίξεις θα παίξει εκεί.</string>
     <string name="cast_connecting">Σύνδεση με %1$s…</string>
     <string name="cast_disconnect">Αποσύνδεση από την TV</string>
     <string name="cast_not_answering">Η TV δεν απάντησε ακόμα. Είναι ανοιχτό το SmartTube;</string>

@@ -57,13 +57,29 @@ class Prefs(context: Context) {
         get() = sp.getBoolean(KEY_VIDEO_MUTED, false)
         set(value) = sp.edit().putBoolean(KEY_VIDEO_MUTED, value).apply()
 
-    /** The TV to cast to, once one has been paired. */
-    var tv: Tv?
-        get() = sp.getString(KEY_TV_SCREEN_ID, null)?.let { Tv(it, sp.getString(KEY_TV_NAME, null) ?: "TV") }
-        set(value) = sp.edit()
-            .putString(KEY_TV_SCREEN_ID, value?.screenId)
-            .putString(KEY_TV_NAME, value?.name)
-            .apply()
+    /** The TVs that have been paired, the last used first. */
+    val tvs: List<Tv>
+        get() {
+            val stored = sp.getString(KEY_TVS, null)
+            if (stored == null) {
+                // From when there was only one.
+                val id = sp.getString(KEY_TV_SCREEN_ID, null) ?: return emptyList()
+                return listOf(Tv(id, sp.getString(KEY_TV_NAME, null) ?: "TV"))
+            }
+            val array = JSONArray(stored)
+            return List(array.length()) { array.getJSONObject(it) }.map { Tv(it.getString("id"), it.getString("name")) }
+        }
+
+    /** Adds [tv], or brings it first. */
+    fun useTv(tv: Tv) = storeTvs(listOf(tv) + tvs.filter { it.screenId != tv.screenId })
+
+    fun forgetTv(tv: Tv) = storeTvs(tvs.filter { it.screenId != tv.screenId })
+
+    private fun storeTvs(tvs: List<Tv>) {
+        val array = JSONArray()
+        tvs.forEach { array.put(JSONObject().put("id", it.screenId).put("name", it.name)) }
+        sp.edit().putString(KEY_TVS, array.toString()).apply()
+    }
 
     /** Tells this phone apart from others connected to the same TV. */
     val castDeviceId: String
@@ -125,6 +141,7 @@ class Prefs(context: Context) {
         private const val KEY_VIDEO_VOLUME = "video_volume_2"
         // The number drops what v1.13.1 (_2) and v1.22.1 (_3) stored: YouTube had muted the videos, not the user.
         private const val KEY_VIDEO_MUTED = "video_muted_3"
+        private const val KEY_TVS = "tvs"
         private const val KEY_TV_SCREEN_ID = "tv_screen_id"
         private const val KEY_TV_NAME = "tv_name"
         private const val KEY_CAST_DEVICE_ID = "cast_device_id"

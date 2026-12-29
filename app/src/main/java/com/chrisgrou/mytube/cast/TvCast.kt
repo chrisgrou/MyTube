@@ -45,6 +45,9 @@ class TvCast(
     /** Trying to connect, or connected. */
     val isActive get() = connection != null
 
+    /** Ready for [play], whether or not it's playing something already. */
+    val connectedTv: Tv? get() = connection?.takeIf { it.connected }?.tv
+
     private var connection: Connection? = null
     private var playRequestedAt = 0L
 
@@ -133,7 +136,8 @@ class TvCast(
         private val network = Executors.newSingleThreadScheduledExecutor()
         private val session = LoungeSession(tv, deviceName, deviceId) { event -> onMain { handle(event) } }
         private var tvIsOpen = false
-        private var connected = false
+        var connected = false
+            private set
         private var answered = false
 
         /** The TV's, in percent; 0 until it says. */

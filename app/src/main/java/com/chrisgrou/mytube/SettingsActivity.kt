@@ -59,7 +59,7 @@ class SettingsActivity : AppCompatActivity() {
         findViewById<View>(R.id.buttonBack).setOnClickListener { finish() }
         rowQuality.setOnClickListener { showVideoQualityPicker() }
         rowHome.setOnClickListener { showHomeLayoutPicker() }
-        rowTv.setOnClickListener { if (prefs.tv == null) pairTv() else showTvOptions() }
+        rowTv.setOnClickListener { if (prefs.tvs.isEmpty()) pairTv() else showTvOptions() }
         findViewById<SettingRow>(R.id.rowBlockAds).bindSwitch(prefs.blockAds) { prefs.blockAds = it }
         findViewById<SettingRow>(R.id.rowHidePosts).bindSwitch(prefs.hideImagePosts) { prefs.hideImagePosts = it }
         for (element in HideableElement.entries) {
@@ -224,18 +224,19 @@ class SettingsActivity : AppCompatActivity() {
     }
 
     private fun showTv() {
-        rowTv.summary = prefs.tv?.name ?: getString(R.string.pref_tv_none)
+        rowTv.summary = prefs.tvs.joinToString { it.name }.ifEmpty { getString(R.string.pref_tv_none) }
     }
 
     private fun pairTv() = startActivity(Intent(this, TvPairingActivity::class.java))
 
     private fun showTvOptions() {
-        val options = listOf(getString(R.string.pref_tv_replace), getString(R.string.pref_tv_forget))
-        showChoiceSheet(this, getString(R.string.pref_tv_title), prefs.tv?.name.orEmpty(), options) { index ->
-            if (index == 0) {
+        val tvs = prefs.tvs
+        val options = tvs.map { getString(R.string.pref_tv_forget, it.name) } + getString(R.string.pref_tv_add)
+        showChoiceSheet(this, getString(R.string.pref_tv_title), "", options) { index ->
+            if (index == tvs.size) {
                 pairTv()
             } else {
-                prefs.tv = null
+                prefs.forgetTv(tvs[index])
                 showTv()
             }
         }

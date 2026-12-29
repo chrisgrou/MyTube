@@ -26,6 +26,7 @@ class WebAppInterface(
     private val onPlaybackChanged: (PlaybackInfo) -> Unit,
     private val onVideoAspectChanged: (isPortrait: Boolean) -> Unit,
     private val onOpenChannel: (url: String) -> Boolean,
+    private val onHeaderSpace: (dp: Int) -> Unit,
 ) {
 
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -88,6 +89,12 @@ class WebAppInterface(
     @JavascriptInterface
     fun setShortPanelOpen(open: Boolean) {
         mainHandler.post { onShortPanelOpen(open) }
+    }
+
+    /** Where YouTube's header has a free place for a button, from the right; -1 for nowhere. */
+    @JavascriptInterface
+    fun setHeaderSpace(dp: Int) {
+        mainHandler.post { onHeaderSpace(dp) }
     }
 
     @JavascriptInterface

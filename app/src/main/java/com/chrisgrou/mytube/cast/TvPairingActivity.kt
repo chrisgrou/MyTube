@@ -24,7 +24,7 @@ import kotlinx.coroutines.withContext
 import java.io.IOException
 
 /**
- * Asks for the code a TV is showing and stores that TV as the one to cast to.
+ * Asks for the code a TV is showing and adds that TV to those to choose from.
  * Finishes with RESULT_OK if it was found.
  */
 class TvPairingActivity : AppCompatActivity() {
@@ -92,7 +92,7 @@ class TvPairingActivity : AppCompatActivity() {
             val error = try {
                 val tv = withContext(Dispatchers.IO) { pairWithTv(code) }
                 if (tv != null) {
-                    Prefs(this@TvPairingActivity).tv = tv
+                    Prefs(this@TvPairingActivity).useTv(tv)
                     setResult(RESULT_OK)
                     finish()
                     return@launch

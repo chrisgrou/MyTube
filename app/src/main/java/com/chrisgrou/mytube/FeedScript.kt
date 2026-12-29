@@ -39,7 +39,10 @@ package com.chrisgrou.mytube
  */
 object FeedScript {
 
-    const val SCRIPT = """
+    /** In two parts, as Java allows a constant 64 KB; joined only when running, for the same reason. */
+    val SCRIPT: String by lazy { listOf(FIRST_HALF, SECOND_HALF).joinToString("") }
+
+    private const val FIRST_HALF = """
 (function() {
   if (window.__mytubeInstalled) return;
   window.__mytubeInstalled = true;
@@ -703,6 +706,9 @@ object FeedScript {
     setIfChanged(document.documentElement, name, value);
   }
 
+"""
+
+    private const val SECOND_HALF = """
   // ---------------------------------------------------------------------------
   // Replies. YouTube lists them all in a row by date. One that answers another
   // starts with its author's name, so it can go under the last thing that author
@@ -862,6 +868,46 @@ object FeedScript {
     try { window.MyTubeNative.setCommentsCoverPage(cover); } catch (e) {}
   }
 
+  // For the native Cast button, which has the place left of the header's own buttons:
+  // how far from the right they start, or -1 without a header or a free place in it.
+  // They differ from page to page, and the header slides out while scrolling down.
+  var headerSpace = null;
+  function reportHeaderSpace() {
+    var space = findHeaderSpace();
+    if (space === headerSpace) return;
+    headerSpace = space;
+    try { window.MyTubeNative.setHeaderSpace(space); } catch (e) {}
+  }
+  function findHeaderSpace() {
+    var header = document.querySelector('ytm-mobile-topbar-renderer');
+    if (!header || header.classList.contains('out')) return -1;
+    var boxes = [];
+    header.querySelectorAll('button, a, input').forEach(function(e) { boxes.push(e.getBoundingClientRect()); });
+    var texts = document.createTreeWalker(header, NodeFilter.SHOW_TEXT);
+    while (texts.nextNode()) {
+      if (!texts.currentNode.data.trim()) continue;
+      var range = document.createRange();
+      range.selectNode(texts.currentNode);
+      boxes.push(range.getBoundingClientRect());
+    }
+    boxes = boxes.filter(function(box) { return box.width > 0 && box.height > 0; });
+    var edge = window.innerWidth;
+    boxes.forEach(function(box) { if (box.left > window.innerWidth / 2) edge = Math.min(edge, box.left); });
+    var taken = boxes.some(function(box) { return box.left < edge && box.right > edge - CAST_BUTTON_PX; });
+    return taken ? -1 : Math.round(window.innerWidth - edge);
+  }
+  var CAST_BUTTON_PX = 48;
+  var headerCheckScheduled = false;
+  window.addEventListener('scroll', function() {
+    if (headerCheckScheduled) return;
+    headerCheckScheduled = true;
+    // Once YouTube has also seen it, and decided about the header.
+    setTimeout(function() {
+      headerCheckScheduled = false;
+      reportHeaderSpace();
+    }, 60);
+  }, { passive: true });
+
   // On a channel's Shorts YouTube leaves the place of the title empty, and has it only
   // in the label for screen readers: "title, 11 thousand views - play Short".
   function applyShortTitles() {
@@ -981,6 +1027,7 @@ object FeedScript {
     try { applyFilter(); } catch (e) { console.error('MyTube applyFilter failed', e); }
     try { applyReplies(); } catch (e) { console.error('MyTube applyReplies failed', e); }
     try { applyShortTitles(); } catch (e) { console.error('MyTube applyShortTitles failed', e); }
+    try { reportHeaderSpace(); } catch (e) { console.error('MyTube reportHeaderSpace failed', e); }
     try { reportCommentsCoverPage(); } catch (e) { console.error('MyTube reportCommentsCoverPage failed', e); }
     try { applyReplyBox(); } catch (e) { console.error('MyTube applyReplyBox failed', e); }
     try { hideAds(); } catch (e) { console.error('MyTube hideAds failed', e); }
