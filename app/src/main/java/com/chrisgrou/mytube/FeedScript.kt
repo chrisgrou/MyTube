@@ -1268,7 +1268,8 @@ object FeedScript {
       );
     } catch (e) {}
   }
-  ['playing', 'play', 'pause', 'ended', 'volumechange', 'seeked', 'ratechange', 'durationchange'].forEach(function(type) {
+  // On 'seeking' the position is already the new one, which may take a while to load.
+  ['playing', 'play', 'pause', 'ended', 'volumechange', 'seeking', 'seeked', 'ratechange', 'durationchange'].forEach(function(type) {
     document.addEventListener(type, reportPlayback, true);
   });
 
@@ -1558,6 +1559,16 @@ object FeedScript {
     window.addEventListener(type, reportPullBox, { capture: true, passive: true });
   });
 
+  // YouTube's own button for the chapters, next to the time. In fullscreen, sideways, it opens
+  // our column instead of the page's panel: see FullscreenPanel.kt.
+  window.addEventListener('click', function(e) {
+    if (!e.target || !e.target.closest || !e.target.closest('.ytwPlayerTimeDisplayPlayerBarButton')) return;
+    if (!document.fullscreenElement || window.innerWidth <= window.innerHeight || sentChapters === '[]') return;
+    e.stopImmediatePropagation();
+    e.preventDefault();
+    try { window.MyTubeNative.toggleChapters(); } catch (err) {}
+  }, true);
+
   var sentChapters = '[]';
   var sentPicture = '|';
   var controls = null;
@@ -1604,6 +1615,17 @@ object FeedScript {
 
   // Called by native for the media notification, the lock screen and headset
   // buttons; the commands are listed in PlaybackControl.kt.
+  // YouTube's time and progress bar follow 'timeupdate', which the video doesn't send while
+  // it loads what's at the new position. So until then they'd show the old one.
+  function showNewPosition(video) {
+    [0, 100, 300, 700].forEach(function(delay) {
+      setTimeout(function() {
+        if (delay && !video.seeking) return;
+        try { video.dispatchEvent(new Event('timeupdate')); } catch (e) {}
+      }, delay);
+    });
+  }
+
   window.__mytubeControl = function(command, value) {
     var video = nowPlaying && nowPlaying.isConnected ? nowPlaying : findActiveVideo();
     if (!video) return;
@@ -1625,6 +1647,7 @@ object FeedScript {
       var player = playerOf(video);
       if (player && player.seekTo) player.seekTo(target, true);
       else video.currentTime = target;
+      showNewPosition(video);
     }
     if (button) button.click();
   };

@@ -55,23 +55,6 @@
         </LinearLayout>
     </LinearLayout>
 
-    <TextView
-        android:id="@+id/chaptersButton"
-        android:layout_width="wrap_content"
-        android:layout_height="40dp"
-        android:layout_gravity="top|end"
-        android:layout_marginTop="64dp"
-        android:layout_marginEnd="24dp"
-        android:background="@drawable/bg_gesture_pill"
-        android:drawableStart="@drawable/ic_chapters"
-        android:drawablePadding="8dp"
-        android:gravity="center_vertical"
-        android:paddingStart="12dp"
-        android:paddingEnd="16dp"
-        android:text="@string/chapters"
-        android:textColor="@color/white"
-        android:textSize="14sp" />
-
     <!-- Clickable, so that what's pressed between the rows isn't the video. -->
     <LinearLayout
         android:id="@+id/chaptersColumn"

@@ -30,6 +30,7 @@ class WebAppInterface(
     private val castState: () -> String,
     private val onOpenCast: () -> Unit,
     private val onChapters: (List<Chapter>) -> Unit = {},
+    private val onToggleChapters: () -> Unit = {},
     private val onControlsShown: (Boolean) -> Unit = {},
     private val onChannel: (url: String, picture: String) -> Unit = { _, _ -> },
     /** Null for a page that has nothing to do with the mini player. */
@@ -205,6 +206,12 @@ class WebAppInterface(
     @JavascriptInterface
     fun setChannel(url: String, picture: String) {
         mainHandler.post { onChannel(url, picture) }
+    }
+
+    /** Its button for them has been pressed in fullscreen. */
+    @JavascriptInterface
+    fun toggleChapters() {
+        mainHandler.post { onToggleChapters() }
     }
 
     /** YouTube's buttons on the video, which hide by themselves. */

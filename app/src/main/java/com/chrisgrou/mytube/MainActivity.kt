@@ -235,6 +235,7 @@ class MainActivity : AppCompatActivity() {
                     channelUrl = url
                     if (picture != channelPictureUrl) loadChannelPicture(picture)
                 },
+                onToggleChapters = { fullscreenPanel?.toggleChapters() },
                 onControlsShown = {
                     controlsShown = it
                     fullscreenPanel?.setControlsShown(it)

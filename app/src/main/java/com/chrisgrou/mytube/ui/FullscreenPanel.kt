@@ -34,9 +34,8 @@ import kotlin.math.roundToInt
  * Its title and channel, with the channel's picture, at the top left, which come and go with YouTube's buttons.
  * The picture opens the channel.
  *
- * Its chapters: a column over its right side, and the button that opens it, which also comes
- * and goes with the others. Whether it's open is remembered. Only sideways, as upright it
- * would cover all of the video.
+ * Its chapters: a column over its right side, which YouTube's own button for them opens.
+ * Whether it's open is remembered. Only sideways, as upright it would cover all of the video.
  */
 @SuppressLint("ViewConstructor")
 class FullscreenPanel(
@@ -55,7 +54,6 @@ class FullscreenPanel(
     private val picture = findViewById<ImageView>(R.id.fullscreenPicture)
     private val title = findViewById<TextView>(R.id.fullscreenTitle)
     private val channel = findViewById<TextView>(R.id.fullscreenChannel)
-    private val button = findViewById<View>(R.id.chaptersButton)
     private val column = findViewById<View>(R.id.chaptersColumn)
     private val scroll = findViewById<ScrollView>(R.id.chaptersScroll)
     private val list = findViewById<LinearLayout>(R.id.chaptersList)
@@ -66,6 +64,8 @@ class FullscreenPanel(
     /** Whether the list has been scrolled to [current]. */
     private var inView = false
     private var touchedAt = 0L
+    private var chosen: Chapter? = null
+    private var chosenAt = 0L
 
     private val follow = object : Runnable {
         override fun run() {
@@ -77,7 +77,6 @@ class FullscreenPanel(
     }
 
     init {
-        button.setOnClickListener { setOpen(true) }
         picture.setOnClickListener { onChannel() }
         findViewById<View>(R.id.chaptersClose).setOnClickListener { setOpen(false) }
         update()
@@ -104,6 +103,7 @@ class FullscreenPanel(
         this.chapters = chapters
         current = -1
         touchedAt = 0
+        chosen = null
         list.removeAllViews()
         for (chapter in chapters) {
             val row = LayoutInflater.from(context).inflate(R.layout.item_chapter, list, false)
@@ -111,11 +111,10 @@ class FullscreenPanel(
             row.findViewById<TextView>(R.id.chapterTitle).text = chapter.title
             row.setOnClickListener {
                 seekTo(chapter.startMs)
+                chosen = chapter
+                chosenAt = SystemClock.uptimeMillis()
                 mark(chapters.indexOf(chapter), scrollToIt = false)
                 inView = true
-                // The page takes a moment to say that it's there.
-                removeCallbacks(follow)
-                postDelayed(follow, AFTER_SEEK_MS)
             }
             list.addView(row)
         }
@@ -128,6 +127,8 @@ class FullscreenPanel(
         controlsShown = shown
         update()
     }
+
+    fun toggleChapters() = setOpen(!column.isVisible)
 
     private fun setOpen(open: Boolean) {
         prefs.chaptersOpen = open
@@ -142,15 +143,22 @@ class FullscreenPanel(
         val open = possible && prefs.chaptersOpen
         column.isVisible = open
         heading.isVisible = controlsShown && title.text.isNotEmpty()
-        button.isVisible = possible && !open && controlsShown
         if (open) follow.run() else removeCallbacks(follow)
     }
 
     private fun markCurrent() {
-        val position = playback().positionAt(SystemClock.elapsedRealtime())
+        // A little ahead: after going to a chapter, the video may be just before its start.
+        val position = playback().positionAt(SystemClock.elapsedRealtime()) + START_MARGIN_MS
         // Someone looking through the list isn't to be taken away from where they are.
         val left = SystemClock.uptimeMillis() - touchedAt > LEFT_ALONE_MS || touchedAt == 0L
-        mark(chapters.indexOfLast { it.startMs <= position }, scrollToIt = left)
+        val index = chapters.indexOfLast { it.startMs <= position }
+        // The one just pressed stays marked until the video has got there.
+        chosen?.let {
+            val waiting = SystemClock.uptimeMillis() - chosenAt < SEEK_MAX_MS
+            if (waiting && index != chapters.indexOf(it)) return
+            chosen = null
+        }
+        mark(index, scrollToIt = left)
     }
 
     private fun mark(index: Int, scrollToIt: Boolean) {
@@ -229,7 +237,8 @@ class FullscreenPanel(
         const val COLUMN_DP = 300
         const val COLUMN_PART = 0.42f
         const val FOLLOW_MS = 500L
-        const val AFTER_SEEK_MS = 1_500L
+        const val START_MARGIN_MS = 500L
+        const val SEEK_MAX_MS = 15_000L
         const val LEFT_ALONE_MS = 6_000L
     }
 }
