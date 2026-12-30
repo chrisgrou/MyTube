@@ -47,6 +47,7 @@ import com.chrisgrou.mytube.cast.TvCast
 import com.chrisgrou.mytube.cast.TvPairingActivity
 import com.chrisgrou.mytube.cast.TvRemoteSheet
 import com.chrisgrou.mytube.cast.fetchTitleAndChannel
+import com.chrisgrou.mytube.ui.FullscreenPanel
 import com.chrisgrou.mytube.ui.showChoiceSheet
 import com.chrisgrou.mytube.ui.showQueueSheet
 import java.util.Locale
@@ -95,6 +96,12 @@ class MainActivity : AppCompatActivity() {
     /** Open over the page, while looking at the channel of someone who commented. */
     private var channelPage: ChannelPage? = null
     private var resumeAfterChannel = false
+
+    /** Of the video on the page. */
+    private var chapters = emptyList<Chapter>()
+    private var controlsShown = false
+    /** Only in fullscreen. */
+    private var fullscreenPanel: FullscreenPanel? = null
 
     private lateinit var miniPlayer: MiniPlayer
     private lateinit var browseContainer: FrameLayout
@@ -215,6 +222,14 @@ class MainActivity : AppCompatActivity() {
                 onOpenChannel = ::openChannel,
                 castState = { castState },
                 onOpenCast = ::onCastButtonPressed,
+                onChapters = {
+                    chapters = it
+                    fullscreenPanel?.setChapters(it)
+                },
+                onControlsShown = {
+                    controlsShown = it
+                    fullscreenPanel?.setControlsShown(it)
+                },
                 mini = miniBridge { if (browsing) "mini" else "page" },
             )
         )
@@ -742,6 +757,7 @@ class MainActivity : AppCompatActivity() {
         }
         if (info.videoId != pageInfo.videoId) findVideoForMini()
         pageInfo = info
+        fullscreenPanel?.setVideo(info)
         showInMini()
         keepScreenOn(info.playing)
         if (tvCast.info == null) {
@@ -914,6 +930,16 @@ class MainActivity : AppCompatActivity() {
             controlPage(PlaybackCommand.SEEK_TO, position)
         }
 
+        // Above the video, and below what the gestures show.
+        fullscreenPanel = FullscreenPanel(this, ::pageInfo) { position ->
+            controlPage(PlaybackCommand.SEEK_TO, position)
+        }.also {
+            it.setVideo(pageInfo)
+            it.setChapters(chapters)
+            it.setControlsShown(controlsShown)
+            container.addView(it, 1)
+        }
+
         fullscreenContainer = container
 
         (window.decorView as FrameLayout).addView(
@@ -992,6 +1018,7 @@ class MainActivity : AppCompatActivity() {
         val decor = window.decorView as FrameLayout
         fullscreenContainer?.let { decor.removeView(it) }
         fullscreenContainer = null
+        fullscreenPanel = null
         webView.visibility = View.VISIBLE
 
         WindowInsetsControllerCompat(window, window.decorView)

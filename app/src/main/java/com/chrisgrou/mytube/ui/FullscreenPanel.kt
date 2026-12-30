@@ -1,0 +1,216 @@
+package com.chrisgrou.mytube.ui
+
+import android.annotation.SuppressLint
+import android.content.Context
+import android.content.res.Configuration
+import android.os.SystemClock
+import android.text.format.DateUtils
+import android.view.Gravity
+import android.view.LayoutInflater
+import android.view.MotionEvent
+import android.view.View
+import android.view.ViewGroup
+import android.widget.FrameLayout
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.TextView
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.isVisible
+import com.chrisgrou.mytube.Chapter
+import com.chrisgrou.mytube.PlaybackInfo
+import com.chrisgrou.mytube.Prefs
+import com.chrisgrou.mytube.R
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.roundToInt
+
+/**
+ * What we add to the video in fullscreen.
+ *
+ * Its title and channel, at the top left, which come and go with YouTube's buttons.
+ *
+ * Its chapters: a column over its right side, and the button that opens it, which also comes
+ * and goes with the others. Whether it's open is remembered. Only sideways, as upright it
+ * would cover all of the video.
+ */
+@SuppressLint("ViewConstructor")
+class FullscreenPanel(
+    context: Context,
+    private val playback: () -> PlaybackInfo,
+    private val seekTo: (positionMs: Long) -> Unit,
+) : FrameLayout(context) {
+
+    init {
+        LayoutInflater.from(context).inflate(R.layout.view_fullscreen_panel, this)
+    }
+
+    private val prefs = Prefs(context)
+    private val heading = findViewById<View>(R.id.fullscreenHeading)
+    private val title = findViewById<TextView>(R.id.fullscreenTitle)
+    private val channel = findViewById<TextView>(R.id.fullscreenChannel)
+    private val button = findViewById<View>(R.id.chaptersButton)
+    private val column = findViewById<View>(R.id.chaptersColumn)
+    private val scroll = findViewById<ScrollView>(R.id.chaptersScroll)
+    private val list = findViewById<LinearLayout>(R.id.chaptersList)
+
+    private var chapters = emptyList<Chapter>()
+    private var controlsShown = false
+    private var current = -1
+    /** Whether the list has been scrolled to [current]. */
+    private var inView = false
+    private var touchedAt = 0L
+
+    private val follow = object : Runnable {
+        override fun run() {
+            removeCallbacks(this)
+            if (!column.isVisible || !isAttachedToWindow) return
+            markCurrent()
+            postDelayed(this, FOLLOW_MS)
+        }
+    }
+
+    init {
+        button.setOnClickListener { setOpen(true) }
+        findViewById<View>(R.id.chaptersClose).setOnClickListener { setOpen(false) }
+        update()
+    }
+
+    fun setVideo(info: PlaybackInfo) {
+        if (title.text.toString() == info.title && channel.text.toString() == info.channel) return
+        title.text = info.title
+        channel.text = info.channel
+        channel.isVisible = info.channel.isNotEmpty()
+        update()
+    }
+
+    fun setChapters(chapters: List<Chapter>) {
+        if (chapters == this.chapters) return
+        this.chapters = chapters
+        current = -1
+        touchedAt = 0
+        list.removeAllViews()
+        for (chapter in chapters) {
+            val row = LayoutInflater.from(context).inflate(R.layout.item_chapter, list, false)
+            row.findViewById<TextView>(R.id.chapterTime).text = time(chapter.startMs)
+            row.findViewById<TextView>(R.id.chapterTitle).text = chapter.title
+            row.setOnClickListener {
+                seekTo(chapter.startMs)
+                mark(chapters.indexOf(chapter), scrollToIt = false)
+                inView = true
+                // The page takes a moment to say that it's there.
+                removeCallbacks(follow)
+                postDelayed(follow, AFTER_SEEK_MS)
+            }
+            list.addView(row)
+        }
+        scroll.scrollTo(0, 0)
+        update()
+    }
+
+    /** Whether YouTube's buttons are on the video at the moment. */
+    fun setControlsShown(shown: Boolean) {
+        controlsShown = shown
+        update()
+    }
+
+    private fun setOpen(open: Boolean) {
+        prefs.chaptersOpen = open
+        touchedAt = 0
+        inView = false
+        update()
+    }
+
+    private fun update() {
+        val possible = chapters.isNotEmpty() &&
+            resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+        val open = possible && prefs.chaptersOpen
+        column.isVisible = open
+        heading.isVisible = controlsShown && title.text.isNotEmpty()
+        button.isVisible = possible && !open && controlsShown
+        if (open) follow.run() else removeCallbacks(follow)
+    }
+
+    private fun markCurrent() {
+        val position = playback().positionAt(SystemClock.elapsedRealtime())
+        // Someone looking through the list isn't to be taken away from where they are.
+        val left = SystemClock.uptimeMillis() - touchedAt > LEFT_ALONE_MS || touchedAt == 0L
+        mark(chapters.indexOfLast { it.startMs <= position }, scrollToIt = left)
+    }
+
+    private fun mark(index: Int, scrollToIt: Boolean) {
+        if (index != current) {
+            list.getChildAt(current)?.isSelected = false
+            list.getChildAt(index)?.isSelected = true
+            current = index
+            inView = false
+        }
+        if (inView || !scrollToIt) return
+        inView = true
+        val row = list.getChildAt(index) ?: return
+        // Its place is only known once it's been laid out.
+        scroll.post { scroll.smoothScrollTo(0, row.top - (scroll.height - row.height) / 2) }
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        update()
+    }
+
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        update()
+    }
+
+    override fun onDetachedFromWindow() {
+        super.onDetachedFromWindow()
+        removeCallbacks(follow)
+    }
+
+    override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
+        super.onLayout(changed, left, top, right, bottom)
+        val density = resources.displayMetrics.density
+        val width = min(COLUMN_DP * density, (right - left) * COLUMN_PART).roundToInt()
+        // The camera may be on any side.
+        val camera = ViewCompat.getRootWindowInsets(this)?.getInsets(WindowInsetsCompat.Type.displayCutout())
+        val cutout = camera?.right ?: 0
+        heading.translationX = (camera?.left ?: 0).toFloat()
+        heading.translationY = (camera?.top ?: 0).toFloat()
+        // YouTube's buttons are at the other end, or else the column.
+        val taken = max((YOUTUBE_BUTTONS_DP * density).roundToInt(), if (column.isVisible) width + cutout else 0)
+        val room = right - left - taken - (camera?.left ?: 0) - heading.paddingLeft - heading.paddingRight
+        if (title.maxWidth != room) {
+            title.maxWidth = room
+            channel.maxWidth = room
+            // Not possible in the middle of a layout.
+            post { heading.requestLayout() }
+        }
+        if (column.layoutParams.width != width + cutout || column.paddingRight != cutout) {
+            post {
+                column.setPadding(0, 0, cutout, 0)
+                column.layoutParams = LayoutParams(width + cutout, ViewGroup.LayoutParams.MATCH_PARENT, Gravity.END)
+            }
+        }
+    }
+
+    override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+        val onColumn = column.isVisible && event.x >= column.left
+        if (event.actionMasked == MotionEvent.ACTION_DOWN && onColumn) {
+            touchedAt = SystemClock.uptimeMillis()
+            // Scrolling here isn't for the volume.
+            parent?.requestDisallowInterceptTouchEvent(true)
+        }
+        return super.dispatchTouchEvent(event)
+    }
+
+    private fun time(ms: Long) = DateUtils.formatElapsedTime(ms / 1000).removePrefix("0")
+
+    private companion object {
+        const val YOUTUBE_BUTTONS_DP = 170
+        const val COLUMN_DP = 300
+        const val COLUMN_PART = 0.42f
+        const val FOLLOW_MS = 500L
+        const val AFTER_SEEK_MS = 1_500L
+        const val LEFT_ALONE_MS = 6_000L
+    }
+}

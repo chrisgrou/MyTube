@@ -53,6 +53,11 @@ class Prefs(context: Context) {
         get() = sp.getFloat(KEY_VIDEO_VOLUME, 1f)
         set(value) = sp.edit().putFloat(KEY_VIDEO_VOLUME, value).apply()
 
+    /** The column with the chapters, in fullscreen. */
+    var chaptersOpen: Boolean
+        get() = sp.getBoolean(KEY_CHAPTERS_OPEN, false)
+        set(value) = sp.edit().putBoolean(KEY_CHAPTERS_OPEN, value).apply()
+
     var videoMuted: Boolean
         get() = sp.getBoolean(KEY_VIDEO_MUTED, false)
         set(value) = sp.edit().putBoolean(KEY_VIDEO_MUTED, value).apply()
@@ -141,6 +146,7 @@ class Prefs(context: Context) {
         private const val KEY_VIDEO_VOLUME = "video_volume_2"
         // The number drops what v1.13.1 (_2) and v1.22.1 (_3) stored: YouTube had muted the videos, not the user.
         private const val KEY_VIDEO_MUTED = "video_muted_3"
+        private const val KEY_CHAPTERS_OPEN = "chapters_open"
         private const val KEY_TVS = "tvs"
         private const val KEY_TV_SCREEN_ID = "tv_screen_id"
         private const val KEY_TV_NAME = "tv_name"

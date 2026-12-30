@@ -134,16 +134,39 @@ object FeedScript {
   // only used by the [start] timing log below.
   var playerResponses = {};
 
+  // videoId -> its chapters, for the column in fullscreen. They come with what's around the
+  // video rather than with the video itself, and maybe before the page goes to it.
+  var chapters = {};
+  function keepChapters(next) {
+    if (!next || !next.playerOverlays) return;
+    try {
+      var id = next.currentVideoEndpoint.watchEndpoint.videoId;
+      var found = [];
+      var bar = next.playerOverlays.playerOverlayRenderer.decoratedPlayerBarRenderer;
+      var map = bar && bar.decoratedPlayerBarRenderer.playerBar.multiMarkersPlayerBarRenderer.markersMap || [];
+      for (var i = 0; i < map.length && !found.length; i++) {
+        found = (map[i].value.chapters || []).map(function(c) {
+          var title = c.chapterRenderer.title;
+          return [c.chapterRenderer.timeRangeStartMillis,
+            title.simpleText || (title.runs || []).map(function(run) { return run.text; }).join('')];
+        });
+      }
+      chapters[id] = JSON.stringify(found);
+    } catch (e) {}
+  }
+
   function handleResponse(obj) {
     if (!obj || typeof obj !== 'object') return obj;
     if (Array.isArray(obj)) {
       // get_watch answers with a list: [{ playerResponse: ... }, ...]
       for (var i = 0; i < obj.length && i < 10; i++) {
         if (obj[i] && obj[i].playerResponse) handleResponse(obj[i].playerResponse);
+        if (obj[i]) keepChapters(obj[i].watchNextResponse || obj[i].response || obj[i]);
       }
       return obj;
     }
     if (obj.playabilityStatus) checkPlayability(obj);
+    keepChapters(obj.watchNextResponse || obj.response || obj);
     if (obj.videoDetails && obj.streamingData) {
       playerResponses[obj.videoDetails.videoId] = {
         at: Date.now(),
@@ -1105,6 +1128,7 @@ object FeedScript {
     try { applyPageStyle(); } catch (e) { console.error('MyTube applyPageStyle failed', e); }
     try { applyFilter(); } catch (e) { console.error('MyTube applyFilter failed', e); }
     try { applyReplies(); } catch (e) { console.error('MyTube applyReplies failed', e); }
+    try { reportChapters(); } catch (e) { console.error('MyTube reportChapters failed', e); }
     try { reportBottom(); } catch (e) { console.error('MyTube mini failed', e); }
     try { applyShortTitles(); } catch (e) { console.error('MyTube applyShortTitles failed', e); }
     try { reportShortPanel(); } catch (e) { console.error('MyTube reportShortPanel failed', e); }
@@ -1512,6 +1536,35 @@ object FeedScript {
       try { window.MyTubeNative.startPull(); } catch (err) {}
     }
   }, { capture: true, passive: true });
+
+  var sentChapters = '[]';
+  var controls = null;
+  var controlsShown = false;
+  function reportControls() {
+    var shown = !!controls && controls.isConnected && controls.classList.contains('fadein');
+    if (shown === controlsShown) return;
+    controlsShown = shown;
+    try { window.MyTubeNative.setControlsShown(shown); } catch (e) {}
+  }
+  var controlsObserver = new MutationObserver(reportControls);
+  function reportChapters() {
+    if (miniState !== 'page' && miniState !== 'mini') return;
+    var id = location.pathname === '/watch' ? videoIdIn(location.search) : '';
+    // The first video's are in the page itself, which none of our patches sees.
+    if (id && !chapters[id] && window.ytInitialData && typeof window.ytInitialData === 'object') keepChapters(window.ytInitialData);
+    var json = id && chapters[id] || '[]';
+    if (json !== sentChapters) {
+      sentChapters = json;
+      try { window.MyTubeNative.setChapters(json); } catch (e) {}
+    }
+    var now = document.querySelector(CONTROLS);
+    if (now !== controls) {
+      controls = now;
+      controlsObserver.disconnect();
+      if (now) controlsObserver.observe(now, { attributes: true, attributeFilter: ['class'] });
+    }
+    reportControls();
+  }
 
   // Queried by native right after fullscreen starts, to confirm the reported
   // shape belonged to the video actually being watched.

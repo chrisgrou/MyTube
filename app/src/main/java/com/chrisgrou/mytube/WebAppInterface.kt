@@ -6,6 +6,8 @@ import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.webkit.JavascriptInterface
+import org.json.JSONArray
+import org.json.JSONException
 
 /**
  * Bridge exposed to the page as `window.MyTubeNative`. Kept intentionally small:
@@ -27,6 +29,8 @@ class WebAppInterface(
     private val onOpenChannel: (url: String) -> Boolean,
     private val castState: () -> String,
     private val onOpenCast: () -> Unit,
+    private val onChapters: (List<Chapter>) -> Unit = {},
+    private val onControlsShown: (Boolean) -> Unit = {},
     /** Null for a page that has nothing to do with the mini player. */
     private val mini: MiniPlayerBridge? = null,
 ) {
@@ -179,6 +183,24 @@ class WebAppInterface(
     fun setVideoAspect(width: Int, height: Int) {
         if (width <= 0 || height <= 0) return
         mainHandler.post { onVideoAspectChanged(height > width) }
+    }
+
+    /** Of the video on the page: [[start in ms, title], ...], empty for one without any. */
+    @JavascriptInterface
+    fun setChapters(json: String) {
+        val chapters = try {
+            val array = JSONArray(json)
+            List(array.length()) { array.getJSONArray(it).run { Chapter(getLong(0), getString(1)) } }
+        } catch (e: JSONException) {
+            emptyList()
+        }
+        mainHandler.post { onChapters(chapters) }
+    }
+
+    /** YouTube's buttons on the video, which hide by themselves. */
+    @JavascriptInterface
+    fun setControlsShown(shown: Boolean) {
+        mainHandler.post { onControlsShown(shown) }
     }
 
     /** For the lines FeedScript.kt adds to the debug log that Settings copies. */

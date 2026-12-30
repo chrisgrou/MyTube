@@ -118,4 +118,7 @@
     <string name="queue_close_summary">Η ουρά θα αδειάσει. Βίντεο που περιμένουν: %1$d</string>
     <string name="queue_close_confirm">Κλείσιμο και άδειασμα</string>
     <string name="queue_close_cancel">Ακύρωση</string>
+
+    <string name="chapters">Κεφάλαια</string>
+    <string name="chapters_close">Κλείσιμο των κεφαλαίων</string>
 </resources>

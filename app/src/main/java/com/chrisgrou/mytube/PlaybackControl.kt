@@ -29,6 +29,9 @@ data class PlaybackInfo(
     }
 }
 
+/** Of a video, as its creator or YouTube has divided it. */
+data class Chapter(val startMs: Long, val title: String)
+
 /** Carried out by the page (__mytubeControl in FeedScript.kt) or, while casting, by the TV (TvCast). */
 object PlaybackCommand {
     const val PLAY = "play"

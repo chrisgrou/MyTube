@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ripple xmlns:android="http://schemas.android.com/apk/res/android"
+    android:color="@color/ripple">
+    <item android:id="@android:id/mask">
+        <color android:color="@color/white" />
+    </item>
+    <item>
+        <selector>
+            <!-- The one playing: a red line at the start. -->
+            <item android:state_selected="true">
+                <layer-list>
+                    <item>
+                        <color android:color="#33FFFFFF" />
+                    </item>
+                    <item
+                        android:width="4dp"
+                        android:gravity="start|fill_vertical">
+                        <color android:color="@color/youtube_red" />
+                    </item>
+                </layer-list>
+            </item>
+            <item>
+                <color android:color="@android:color/transparent" />
+            </item>
+        </selector>
+    </item>
+</ripple>
