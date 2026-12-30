@@ -119,6 +119,7 @@
     <string name="queue_close_confirm">Κλείσιμο και άδειασμα</string>
     <string name="queue_close_cancel">Ακύρωση</string>
 
+    <string name="open_channel">Σελίδα του καναλιού</string>
     <string name="chapters">Κεφάλαια</string>
     <string name="chapters_close">Κλείσιμο των κεφαλαίων</string>
 </resources>

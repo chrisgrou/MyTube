@@ -100,6 +100,7 @@ class MainActivity : AppCompatActivity() {
     /** Of the video on the page. */
     private var chapters = emptyList<Chapter>()
     private var controlsShown = false
+    private var channelUrl = ""
     private var channelPictureUrl = ""
     private var channelPicture: Bitmap? = null
     /** Only in fullscreen. */
@@ -230,7 +231,10 @@ class MainActivity : AppCompatActivity() {
                     chapters = it
                     fullscreenPanel?.setChapters(it)
                 },
-                onChannelPicture = ::loadChannelPicture,
+                onChannel = { url, picture ->
+                    channelUrl = url
+                    if (picture != channelPictureUrl) loadChannelPicture(picture)
+                },
                 onControlsShown = {
                     controlsShown = it
                     fullscreenPanel?.setControlsShown(it)
@@ -453,6 +457,8 @@ class MainActivity : AppCompatActivity() {
 
     /** Where the video is, while it can be pulled down. */
     private var pullBox: List<Float>? = null
+    /** The page behind began with the channel of the video, so there back is to the video. */
+    private var returnsToVideo = false
     /** Null until the page behind has said where its tabs are. */
     private var miniBottom: Float? = null
 
@@ -503,16 +509,46 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    /** As YouTube's app does: the video goes on in the bar, over the page of its channel. */
+    private fun openChannelFromFullscreen() {
+        val url = channelUrl
+        if (!ChannelPage.isChannel(url) || !leaveFullscreenIfActive()) return
+        val video = pageInfo.videoId
+        val askedAt = SystemClock.uptimeMillis()
+        fun whenReady() {
+            // Something else has been opened in the meantime.
+            if (!canMinimize() || pageInfo.videoId != video) return
+            val box = pullBox
+            when {
+                // Out of fullscreen and upright, with the video in its place.
+                box != null -> {
+                    miniPlayer.setVideo(box)
+                    val isFirst = browsePage == null
+                    prepareBrowsePage(url)
+                    returnsToVideo = isFirst
+                    showBrowsePage(withMini = true)
+                    findVideoForMini()
+                }
+                SystemClock.uptimeMillis() - askedAt < LEAVE_FULLSCREEN_MS ->
+                    handler.postDelayed(::whenReady, LEAVE_FULLSCREEN_POLL_MS)
+                // No bar without knowing where the video is.
+                else -> showChannel(url)
+            }
+        }
+        whenReady()
+    }
+
     private fun hideBrowsePage() {
         if (!browsing) browseContainer.visibility = View.INVISIBLE
     }
 
     /** To be seen behind the video on its way down. */
-    private fun prepareBrowsePage() {
-        val from = pageBeforeVideo()
+    private fun prepareBrowsePage(from: String? = pageBeforeVideo()) {
         val isDark = isDarkTheme()
         val background = getColor(if (isDark) R.color.page_dark else R.color.white)
         historyBeforeBrowsing = webView.copyBackForwardList().currentIndex
+        // Only once: from the video, back leads here again.
+        returnsToVideo = false
         val existing = browsePage
         if (existing == null) {
             browsePage = createBrowsePage(background).also { it.webView.loadUrl(from ?: HOME_URL) }
@@ -531,6 +567,7 @@ class MainActivity : AppCompatActivity() {
     private fun showBrowsePage(withMini: Boolean) {
         browsing = true
         inMini = withMini
+        if (!withMini) returnsToVideo = false
         hideRotationCover()
         setAutoLandscape(false)
         browseContainer.visibility = View.VISIBLE
@@ -961,9 +998,12 @@ class MainActivity : AppCompatActivity() {
         }
 
         // Above the video, and below what the gestures show.
-        fullscreenPanel = FullscreenPanel(this, ::pageInfo) { position ->
-            controlPage(PlaybackCommand.SEEK_TO, position)
-        }.also {
+        fullscreenPanel = FullscreenPanel(
+            context = this,
+            playback = ::pageInfo,
+            seekTo = { position -> controlPage(PlaybackCommand.SEEK_TO, position) },
+            onChannel = ::openChannelFromFullscreen,
+        ).also {
             it.setVideo(pageInfo)
             it.setChannelPicture(channelPicture)
             it.setChapters(chapters)
@@ -1136,6 +1176,8 @@ class MainActivity : AppCompatActivity() {
         private const val HOME_HOST = "m.youtube.com"
         private const val PLAYER_BOX_JS = "window.__mytubePlayerBox && window.__mytubePlayerBox()"
         private const val FIND_VIDEO_MS = 400L
+        private const val LEAVE_FULLSCREEN_MS = 2_000L
+        private const val LEAVE_FULLSCREEN_POLL_MS = 50L
         /** The height of YouTube's tabs at the bottom. */
         private const val USUAL_TABS_DP = 57f
 
@@ -1502,6 +1544,10 @@ class MainActivity : AppCompatActivity() {
                 val page = currentPage()
                 if (page.canGoBack()) {
                     page.goBack()
+                    return true
+                }
+                if (inMini && returnsToVideo) {
+                    openPlayerPage()
                     return true
                 }
                 // Out of the app, but not with the video.

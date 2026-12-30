@@ -31,7 +31,7 @@ class WebAppInterface(
     private val onOpenCast: () -> Unit,
     private val onChapters: (List<Chapter>) -> Unit = {},
     private val onControlsShown: (Boolean) -> Unit = {},
-    private val onChannelPicture: (url: String) -> Unit = {},
+    private val onChannel: (url: String, picture: String) -> Unit = { _, _ -> },
     /** Null for a page that has nothing to do with the mini player. */
     private val mini: MiniPlayerBridge? = null,
 ) {
@@ -201,10 +201,10 @@ class WebAppInterface(
         mainHandler.post { onChapters(chapters) }
     }
 
-    /** Of the channel of the video on the page; empty for none. */
+    /** Of the video on the page: the addresses of its page and its picture; empty for none. */
     @JavascriptInterface
-    fun setChannelPicture(url: String) {
-        mainHandler.post { onChannelPicture(url) }
+    fun setChannel(url: String, picture: String) {
+        mainHandler.post { onChannel(url, picture) }
     }
 
     /** YouTube's buttons on the video, which hide by themselves. */

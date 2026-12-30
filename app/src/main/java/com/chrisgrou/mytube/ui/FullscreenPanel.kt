@@ -32,6 +32,7 @@ import kotlin.math.roundToInt
  * What we add to the video in fullscreen.
  *
  * Its title and channel, with the channel's picture, at the top left, which come and go with YouTube's buttons.
+ * The picture opens the channel.
  *
  * Its chapters: a column over its right side, and the button that opens it, which also comes
  * and goes with the others. Whether it's open is remembered. Only sideways, as upright it
@@ -42,6 +43,7 @@ class FullscreenPanel(
     context: Context,
     private val playback: () -> PlaybackInfo,
     private val seekTo: (positionMs: Long) -> Unit,
+    onChannel: () -> Unit,
 ) : FrameLayout(context) {
 
     init {
@@ -76,6 +78,7 @@ class FullscreenPanel(
 
     init {
         button.setOnClickListener { setOpen(true) }
+        picture.setOnClickListener { onChannel() }
         findViewById<View>(R.id.chaptersClose).setOnClickListener { setOpen(false) }
         update()
     }
@@ -222,7 +225,7 @@ class FullscreenPanel(
     private companion object {
         const val YOUTUBE_BUTTONS_DP = 170
         /** With the space after it. */
-        const val PICTURE_DP = 50
+        const val PICTURE_DP = 55
         const val COLUMN_DP = 300
         const val COLUMN_PART = 0.42f
         const val FOLLOW_MS = 500L

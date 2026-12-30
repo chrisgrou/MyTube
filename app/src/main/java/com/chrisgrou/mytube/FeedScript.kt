@@ -139,6 +139,8 @@ object FeedScript {
   var chapters = {};
   // videoId -> the address of its channel's picture, from the same place.
   var channelPictures = {};
+  // videoId -> the id of its channel.
+  var channelIds = {};
   function keepChapters(next) {
     if (!next || !next.playerOverlays) return;
     try {
@@ -165,7 +167,10 @@ object FeedScript {
       })[0];
       // Wherever it is in there, which YouTube changes: the only pictures from this host
       // are of channels, and the first is of the video's.
-      var found = /"(?:https:)?(\/\/yt3\.(?:ggpht|googleusercontent)\.com\/[^"]+)"/.exec(JSON.stringify(section));
+      var json = JSON.stringify(section);
+      var found = /"(?:https:)?(\/\/yt3\.(?:ggpht|googleusercontent)\.com\/[^"]+)"/.exec(json);
+      var channel = /"browseId":"(UC[\w-]{22})"/.exec(json);
+      if (channel && !channelIds[id]) channelIds[id] = channel[1];
       if (found) channelPictures[id] = 'https:' + found[1].replace(/=s\d+-/, '=s176-');
     } catch (e) {}
   }
@@ -182,6 +187,8 @@ object FeedScript {
     }
     if (obj.playabilityStatus) checkPlayability(obj);
     keepChapters(obj.watchNextResponse || obj.response || obj);
+    // More certain than what's in the page around it, where others may be mentioned.
+    if (obj.videoDetails && obj.videoDetails.channelId) channelIds[obj.videoDetails.videoId] = obj.videoDetails.channelId;
     if (obj.videoDetails && obj.streamingData) {
       playerResponses[obj.videoDetails.videoId] = {
         at: Date.now(),
@@ -645,6 +652,9 @@ object FeedScript {
       'html[' + MENU_ATTRIBUTE + '="remove"] ' + MENU + '::before { content: "Αφαίρεση από την ουρά"; }',
       menu + '::after { content: ""; position: absolute; left: var(--mytube-menu-start); top: 12px; width: 24px; height: 24px; background: #0f0f0f; ' +
         '-webkit-mask: ' + svgUrl('<path d="M3 6H17V7.8H3zM3 11H17V12.8H3zM3 16H12V17.8H3zM15 14.5V21.5L21 18z"/>') + ' center / 24px no-repeat; }',
+      // At the top of a video's page YouTube has the header see-through, and sometimes leaves it
+      // so while scrolled. Always filled, with the color it has there otherwise in both themes.
+      'html[' + WATCH_ATTRIBUTE + '] #header-bar .mobile-topbar-header { background-color: #0f0f0f !important; }',
       '@media (prefers-color-scheme: dark) { ' + menu + '::before { color: #f1f1f1; } ' + menu + '::after { background: #f1f1f1; } }',
       // So that the end of a list can be scrolled clear of the bar.
       'html[' + MINI_ATTRIBUTE + '="browse-mini"] ytm-app { padding-bottom: 64px; }',
@@ -1396,6 +1406,7 @@ object FeedScript {
     // A tall player isn't always kept on screen while the page is scrolled.
     var box = playerBox();
     if (state === 'mini' && box && box.top < 0) window.scrollTo(0, 0);
+    reportPullBox();
   };
   window.__mytubeSetQueue = function(ids) {
     queuedIds = ids.split(' ').filter(Boolean);
@@ -1548,7 +1559,7 @@ object FeedScript {
   });
 
   var sentChapters = '[]';
-  var sentPicture = '';
+  var sentPicture = '|';
   var controls = null;
   var controlsShown = false;
   function reportControls() {
@@ -1569,9 +1580,10 @@ object FeedScript {
       try { window.MyTubeNative.setChapters(json); } catch (e) {}
     }
     var picture = id && channelPictures[id] || '';
-    if (picture !== sentPicture) {
-      sentPicture = picture;
-      try { window.MyTubeNative.setChannelPicture(picture); } catch (e) {}
+    var channel = id && channelIds[id] ? 'https://m.youtube.com/channel/' + channelIds[id] : '';
+    if (picture + '|' + channel !== sentPicture) {
+      sentPicture = picture + '|' + channel;
+      try { window.MyTubeNative.setChannel(channel, picture); } catch (e) {}
     }
     var now = document.querySelector(CONTROLS);
     if (now !== controls) {
@@ -1706,17 +1718,6 @@ object FeedScript {
   // each tick scans all of it. Running in the frame itself, rather than on a
   // timer, keeps hidden items from flashing on screen first.
   var tickScheduled = false;
-  // On a video's page the header is see-through at the top and filled once scrolled.
-  // While YouTube has a menu or dialog on its list it goes by where the page was locked
-  // instead of the scroll, so one that stays on the list after closing leaves the header
-  // see-through, with the videos passing behind it. 24 is YouTube's own limit.
-  new MutationObserver(function(records) {
-    if (window.scrollY < 24) return;
-    records.forEach(function(r) {
-      if (r.target.getAttribute('ambient-topbar') === 'true') r.target.setAttribute('ambient-topbar', 'false');
-    });
-  }).observe(document, { subtree: true, attributes: true, attributeFilter: ['ambient-topbar'] });
-
   var observer = new MutationObserver(function() {
     if (tickScheduled) return;
     tickScheduled = true;
