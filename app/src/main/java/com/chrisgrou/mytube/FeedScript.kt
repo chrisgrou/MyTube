@@ -545,18 +545,13 @@ object FeedScript {
       button + ':has(svg)::before { content: ""; position: absolute; left: -' + CAST_PX + 'px; top: 0; ' +
         'width: ' + CAST_PX + 'px; height: 100%; background: currentColor; ' +
         '-webkit-mask: var(--mytube-cast-icon) center / 24px no-repeat; }',
-      // What comes after the search, the menu or on the "You" page the settings, goes
-      // third from the right. So search and Cast are at the same place on every page.
-      ':is(.topbar-button-search-button, .ytTopBarViewModelSearchButton) + * { order: -1; }',
+      // On the "You" page the settings go third from the right, so that the other two are
+      // where they are on Home. 40px wide, unlike them. The menu of other pages stays last:
+      // the user tried it there and didn't like it.
+      '.topbar-button-search-button + .icon-settings { order: -1; margin: 0 4px; }',
       // "Open App", on some pages, left of them all.
       '.mobile-topbar-header-content > .mobile-topbar-header-sign-in-button { order: -2; }',
       '.mobile-topbar-header-content > .mobile-topbar-title { order: -3; }',
-      // Shorts have one of two headers. In this one the menu isn't part of it, but of
-      // each Short.
-      '.shorts-topbar .mobile-topbar-header-content { transform: translateX(' + CAST_PX + 'px); }',
-      '.reel-player-overlay-top-bar { transform: translateX(' + -2 * CAST_PX + 'px); }',
-      // 40px wide, unlike the others.
-      '.topbar-button-search-button + .icon-settings { margin: 0 4px; }',
       'html { --mytube-cast-icon: ' + icon('') + '; }',
       'html[' + CAST_ATTRIBUTE + '="connected"] { --mytube-cast-icon: ' + icon('M6 8H18V16H12.6C11.6 13 9.2 10.6 6 9.6z') + '; }'
     ].join('\n');
