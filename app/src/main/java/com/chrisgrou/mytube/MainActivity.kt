@@ -73,6 +73,10 @@ class MainActivity : AppCompatActivity() {
     /** YouTube's settings were opened from the app's; read from the page's thread too. */
     @Volatile
     private var cameFromAppSettings = false
+    /** Where in the page's history the Short is that another app opened. */
+    private var shortFromOutsideAt: Int? = null
+    /** In the background with nothing playing: only the user can start something, from the notification. */
+    private var startsNothing = false
 
     /** Open while the user is looking at it. */
     private var tvRemote: TvRemoteSheet? = null
@@ -245,6 +249,7 @@ class MainActivity : AppCompatActivity() {
         )
 
         PlaybackControl.send = { command, value ->
+            if (command != PlaybackCommand.PAUSE) startsNothing = false
             when {
                 command == PlaybackCommand.NEXT && queue.size > 0 -> playNextInQueue()
                 tvCast.info != null -> tvCast.control(command, value)
@@ -337,7 +342,9 @@ class MainActivity : AppCompatActivity() {
             webView.restoreState(savedInstanceState)
             youTubeUrlFrom(intent)?.let { webView.loadUrl(it) }
         } else {
-            webView.loadUrl(youTubeUrlFrom(intent) ?: HOME_URL)
+            val url = youTubeUrlFrom(intent)
+            url?.let(::rememberShortFromOutside)
+            webView.loadUrl(url ?: HOME_URL)
         }
     }
 
@@ -412,6 +419,36 @@ class MainActivity : AppCompatActivity() {
     private fun isDarkTheme() =
         resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
 
+    /** Back from a Short that another app opened is back to that app: see [backToOtherApp]. */
+    private fun rememberShortFromOutside(url: String) {
+        val isShort = !cameFromAppSettings && Uri.parse(url).path?.startsWith("/shorts/") == true
+        shortFromOutsideAt = if (isShort) webView.copyBackForwardList().currentIndex + 1 else null
+    }
+
+    /**
+     * Not to the page before it, which may be another Short: that would start by itself,
+     * and be heard behind the other app.
+     */
+    private fun backToOtherApp(): Boolean {
+        val at = shortFromOutsideAt ?: return false
+        if (!isOnShort() || webView.copyBackForwardList().currentIndex > at) return false
+        shortFromOutsideAt = null
+        controlPage(PlaybackCommand.PAUSE)
+        pageInfo = pageInfo.copy(playing = false)
+        moveTaskToBack(true)
+        return true
+    }
+
+    override fun onStart() {
+        super.onStart()
+        startsNothing = false
+    }
+
+    override fun onStop() {
+        super.onStop()
+        startsNothing = !(pageInfo.playing && pageInfo.audible)
+    }
+
     /**
      * Handles a YouTube link tapped in another app while MyTube is already
      * running (launchMode singleTask reuses this instance instead of creating a
@@ -422,6 +459,7 @@ class MainActivity : AppCompatActivity() {
         setIntent(intent)
         youTubeUrlFrom(intent)?.let {
             closeChannel(resume = false)
+            rememberShortFromOutside(it)
             if (browsing && !BrowsePage.isVideo(it)) {
                 browsePage?.webView?.loadUrl(it)
             } else {
@@ -803,6 +841,11 @@ class MainActivity : AppCompatActivity() {
         if (browsing && !inMini) {
             // Closed while it was still loading.
             if (info.playing) controlPage(PlaybackCommand.PAUSE)
+            return
+        }
+        if (startsNothing && info.playing && tvCast.info == null) {
+            // Loaded just before leaving the app, say.
+            controlPage(PlaybackCommand.PAUSE)
             return
         }
         if (info.videoId != pageInfo.videoId) findVideoForMini()
@@ -1561,7 +1604,7 @@ class MainActivity : AppCompatActivity() {
                 }
                 return true
             }
-            if (goBackFromPlayer()) return true
+            if (backToOtherApp() || goBackFromPlayer()) return true
         }
         return super.onKeyDown(keyCode, event)
     }
