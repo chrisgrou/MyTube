@@ -146,6 +146,8 @@ class MainActivity : AppCompatActivity() {
 
     private var lastOrientation = Configuration.ORIENTATION_UNDEFINED
     private var rotatedAt = 0L
+    private var rotationTouchAt = -TURNED_BACK_MS
+    private var videoLastSeen: String? = null
     private var rotationTaps = 0
     private val rotationFullscreenRunnable = Runnable { attemptFullscreenAfterRotation() }
 
@@ -308,6 +310,7 @@ class MainActivity : AppCompatActivity() {
                 super.doUpdateVisitedHistory(view, url, isReload)
                 updateSettingsButton()
                 castNewVideo()
+                onVideoOpenedSideways()
             }
         }
 
@@ -317,7 +320,9 @@ class MainActivity : AppCompatActivity() {
             }
 
             override fun onShowCustomView(view: View, callback: CustomViewCallback) {
-                if (customView != null) {
+                // Turned back upright before the page got there: going on would keep it sideways.
+                val turnedBack = !isLandscape() && SystemClock.uptimeMillis() - rotationTouchAt < TURNED_BACK_MS
+                if (customView != null || turnedBack) {
                     callback.onCustomViewHidden()
                     return
                 }
@@ -1232,7 +1237,9 @@ class MainActivity : AppCompatActivity() {
         private const val ROTATION_POLL_MS = 60L
         /** What a touch gets to bring about fullscreen, before the next one. */
         private const val ROTATION_TAP_MS = 400L
-        private const val ROTATION_MAX_TAPS = 3
+        private const val ROTATION_QUICK_TAPS = 3
+        private const val ROTATION_SLOW_TAP_MS = 1_200L
+        private const val TURNED_BACK_MS = 1_500L
         private const val ROTATION_FALLBACK_MS = 2_000L
         private const val ROTATION_GIVE_UP_MS = 10_000L
         /** The most the page gets to lay itself out, before it's shown anyway. */
@@ -1414,6 +1421,18 @@ class MainActivity : AppCompatActivity() {
         attemptFullscreenAfterRotation()
     }
 
+    /** Opened with the phone already sideways, so there's no turn to put it in fullscreen. */
+    private fun onVideoOpenedSideways() {
+        val video = if (isOnVideoPage()) videoIdOnPage() else null
+        if (video == videoLastSeen) return
+        videoLastSeen = video
+        if (video == null || browsing || customView != null || !isLandscape()) return
+        // What's known is about the video before it.
+        lastVideoIsPortrait = null
+        handler.removeCallbacks(rotationFullscreenRunnable)
+        onTurnedSideways()
+    }
+
     private fun isLandscape() =
         resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
 
@@ -1426,12 +1445,13 @@ class MainActivity : AppCompatActivity() {
     private fun attemptFullscreenAfterRotation() {
         if (customView != null || channelPage != null || browsing || !isLandscape()) return
         val elapsed = SystemClock.uptimeMillis() - rotatedAt
-        val outOfTaps = rotationTaps == ROTATION_MAX_TAPS
-        if (outOfTaps || elapsed >= ROTATION_FALLBACK_MS) {
+        // A page that's still loading has the button before the button does anything, so
+        // it goes on trying, with the page in sight.
+        val slowly = rotationTaps >= ROTATION_QUICK_TAPS
+        if (slowly || elapsed >= ROTATION_FALLBACK_MS) {
             setAutoLandscape(true)
             hideRotationCover()
         }
-        if (outOfTaps) return
 
         webView.evaluateJavascript(
             "window.__mytubeArmFullscreen ? window.__mytubeArmFullscreen() : 'skip'"
@@ -1446,10 +1466,12 @@ class MainActivity : AppCompatActivity() {
             if (state == "armed") {
                 lastVideoIsPortrait = false
                 rotationTaps++
+                rotationTouchAt = SystemClock.uptimeMillis()
                 sendTouchToPage()
             }
             if (elapsed < ROTATION_GIVE_UP_MS) {
                 val pause = when {
+                    slowly -> ROTATION_SLOW_TAP_MS
                     state == "armed" -> ROTATION_TAP_MS
                     elapsed < ROTATION_FALLBACK_MS -> ROTATION_POLL_MS
                     else -> ROTATION_TAP_MS

@@ -1757,7 +1757,9 @@ object FeedScript {
   // 'skip': nothing to do here. 'wait': not ready yet, ask again. 'armed': send
   // the touch now.
   window.__mytubeArmFullscreen = function() {
-    if (location.pathname !== '/watch' || document.fullscreenElement) return 'skip';
+    if (location.pathname !== '/watch') return 'skip';
+    // Only asked when it isn't in fullscreen, so this is the page still leaving it.
+    if (document.fullscreenElement) return 'wait';
     var video = findActiveVideo();
     if (!video) return 'wait';
     // A square one does go fullscreen: sideways, the page cuts off its bottom.

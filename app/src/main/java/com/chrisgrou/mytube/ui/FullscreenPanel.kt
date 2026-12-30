@@ -35,7 +35,7 @@ import kotlin.math.roundToInt
  * The picture opens the channel.
  *
  * Its chapters: a column over its right side, which YouTube's own button for them opens.
- * Whether it's open is remembered. Only sideways, as upright it would cover all of the video.
+ * A touch next to it closes it. Whether it's open is remembered. Only sideways, as upright it would cover all of the video.
  */
 @SuppressLint("ViewConstructor")
 class FullscreenPanel(
@@ -226,6 +226,20 @@ class FullscreenPanel(
             parent?.requestDisallowInterceptTouchEvent(true)
         }
         return super.dispatchTouchEvent(event)
+    }
+
+    /**
+     * What none of our views took. With the column open, a touch next to it only closes
+     * it: passed on, one on YouTube's button for it would open it again. A swipe for the
+     * volume and the like is taken over by [com.chrisgrou.mytube.PlayerGestureLayout].
+     */
+    @SuppressLint("ClickableViewAccessibility")
+    override fun onTouchEvent(event: MotionEvent): Boolean {
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> return column.isVisible && event.x < column.left
+            MotionEvent.ACTION_UP -> setOpen(false)
+        }
+        return true
     }
 
     private fun time(ms: Long) = DateUtils.formatElapsedTime(ms / 1000).removePrefix("0")
