@@ -1414,6 +1414,17 @@ object FeedScript {
   // each tick scans all of it. Running in the frame itself, rather than on a
   // timer, keeps hidden items from flashing on screen first.
   var tickScheduled = false;
+  // On a video's page the header is see-through at the top and filled once scrolled.
+  // While YouTube has a menu or dialog on its list it goes by where the page was locked
+  // instead of the scroll, so one that stays on the list after closing leaves the header
+  // see-through, with the videos passing behind it. 24 is YouTube's own limit.
+  new MutationObserver(function(records) {
+    if (window.scrollY < 24) return;
+    records.forEach(function(r) {
+      if (r.target.getAttribute('ambient-topbar') === 'true') r.target.setAttribute('ambient-topbar', 'false');
+    });
+  }).observe(document, { subtree: true, attributes: true, attributeFilter: ['ambient-topbar'] });
+
   var observer = new MutationObserver(function() {
     if (tickScheduled) return;
     tickScheduled = true;
