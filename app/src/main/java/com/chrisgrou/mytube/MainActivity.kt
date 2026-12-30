@@ -51,6 +51,7 @@ import com.chrisgrou.mytube.ui.showChoiceSheet
 import com.chrisgrou.mytube.ui.showQueueSheet
 import java.util.Locale
 import kotlin.concurrent.thread
+import kotlin.math.abs
 
 const val HOME_URL = "https://m.youtube.com/"
 /** Path of YouTube's own Settings page (confirmed from a captured page snapshot). */
@@ -1165,10 +1166,14 @@ class MainActivity : AppCompatActivity() {
 
 
     /**
-     * Fullscreen left with the phone still sideways: the page is only for upright,
-     * as sideways YouTube puts a column next to the video. Left to the sensor it
-     * would turn right back (and into fullscreen), so that waits until the phone
-     * is no longer held sideways.
+     * Fullscreen left with the page still sideways: the page is only for upright, as
+     * sideways YouTube puts a column next to the video. Left to the sensor it would turn
+     * right back (and into fullscreen), so that waits until the phone is turned sideways
+     * anew.
+     *
+     * Not just until it's no longer sideways: Android keeps its last decision while the
+     * phone is flat or at an angle, whatever is asked for here, so letting go then turned
+     * the page back at once. And held upright is how the page would be anyway.
      */
     private fun holdUpright() {
         stopHoldingUpright()
@@ -1179,21 +1184,29 @@ class MainActivity : AppCompatActivity() {
         phoneTurned = object : OrientationEventListener(this) {
             override fun onOrientationChanged(degrees: Int) = onPhoneTurned(degrees)
         }.apply { enable() }
-        handler.postDelayed(backToSensor, FIRST_REPORT_MS)
-        backToSensorPending = true
+        handler.postDelayed(noLongerSideways, FIRST_REPORT_MS)
         DebugLog.add("MyTube[rotate] held upright")
     }
 
     private fun stopHoldingUpright() {
         phoneTurned?.disable()
         phoneTurned = null
+        wasNotSideways = false
+        phoneIs = null
+        handler.removeCallbacks(noLongerSideways)
         handler.removeCallbacks(backToSensor)
-        backToSensorPending = false
     }
+
+    private enum class Held { SIDEWAYS, NOT_SIDEWAYS, BETWEEN }
 
     /** Only while the page is held upright. */
     private var phoneTurned: OrientationEventListener? = null
-    private var backToSensorPending = false
+    private var phoneIs: Held? = null
+    private var wasNotSideways = false
+    private val noLongerSideways = Runnable {
+        wasNotSideways = true
+        DebugLog.add("MyTube[rotate] phone no longer sideways")
+    }
     private val backToSensor = Runnable {
         stopHoldingUpright()
         requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
@@ -1201,18 +1214,24 @@ class MainActivity : AppCompatActivity() {
     }
 
     /**
-     * [degrees] from upright, clockwise, or -1 when lying flat. Not sideways is enough:
-     * asking for upright kept the page from turning ever again for someone who holds
-     * the phone at an angle or lying down. Android won't turn it back by itself, as
-     * from upright it takes more than this for sideways.
+     * [degrees] from upright, clockwise, or -1 when lying flat. Upright isn't asked for:
+     * that kept the page from turning ever again for someone who holds the phone at an
+     * angle or lying down.
      */
     private fun onPhoneTurned(degrees: Int) {
         if (phoneTurned == null) return
-        val sideways = degrees in 90 - SIDEWAYS_DEGREES..90 + SIDEWAYS_DEGREES ||
-            degrees in 270 - SIDEWAYS_DEGREES..270 + SIDEWAYS_DEGREES
-        if (sideways != backToSensorPending) return
-        backToSensorPending = !sideways
-        if (sideways) handler.removeCallbacks(backToSensor) else handler.postDelayed(backToSensor, NOT_SIDEWAYS_MS)
+        val fromSideways = if (degrees < 0) 90 else abs(degrees % 180 - 90)
+        val now = when {
+            fromSideways <= SIDEWAYS_DEGREES -> Held.SIDEWAYS
+            fromSideways > NOT_SIDEWAYS_DEGREES -> Held.NOT_SIDEWAYS
+            else -> Held.BETWEEN
+        }
+        if (now == phoneIs) return
+        phoneIs = now
+        handler.removeCallbacks(noLongerSideways)
+        handler.removeCallbacks(backToSensor)
+        if (now == Held.NOT_SIDEWAYS && !wasNotSideways) handler.postDelayed(noLongerSideways, HELD_MS)
+        if (now == Held.SIDEWAYS && wasNotSideways) handler.postDelayed(backToSensor, HELD_MS)
     }
 
     private fun keepScreenOn(keepOn: Boolean) {
@@ -1255,8 +1274,9 @@ class MainActivity : AppCompatActivity() {
         private const val UNCOVER_POLL_MS = 16L
 
         /** Either way from lying on its side. */
-        private const val SIDEWAYS_DEGREES = 40
-        private const val NOT_SIDEWAYS_MS = 200L
+        private const val SIDEWAYS_DEGREES = 30
+        private const val NOT_SIDEWAYS_DEGREES = 40
+        private const val HELD_MS = 200L
         private const val FIRST_REPORT_MS = 1_000L
 
         // Hosts (and their subdomains) that stay inside the WebView — the
