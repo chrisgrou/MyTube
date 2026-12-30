@@ -148,6 +148,7 @@ class MainActivity : AppCompatActivity() {
     private var rotatedAt = 0L
     private var rotationTouchAt = -TURNED_BACK_MS
     private var videoLastSeen: String? = null
+    private var rotationSkipped = false
     private var rotationTaps = 0
     private val rotationFullscreenRunnable = Runnable { attemptFullscreenAfterRotation() }
 
@@ -322,8 +323,14 @@ class MainActivity : AppCompatActivity() {
             override fun onShowCustomView(view: View, callback: CustomViewCallback) {
                 // Turned back upright before the page got there: going on would keep it sideways.
                 val turnedBack = !isLandscape() && SystemClock.uptimeMillis() - rotationTouchAt < TURNED_BACK_MS
-                if (customView != null || turnedBack) {
+                if (customView != null) {
                     callback.onCustomViewHidden()
+                    return
+                }
+                if (turnedBack) {
+                    DebugLog.add("MyTube[rotate] turned back before fullscreen")
+                    // Later, as the page isn't through with entering yet.
+                    handler.post { callback.onCustomViewHidden() }
                     return
                 }
                 customView = view
@@ -1174,6 +1181,7 @@ class MainActivity : AppCompatActivity() {
         }.apply { enable() }
         handler.postDelayed(backToSensor, FIRST_REPORT_MS)
         backToSensorPending = true
+        DebugLog.add("MyTube[rotate] held upright")
     }
 
     private fun stopHoldingUpright() {
@@ -1414,6 +1422,8 @@ class MainActivity : AppCompatActivity() {
     private fun onTurnedSideways() {
         rotatedAt = SystemClock.uptimeMillis()
         rotationTaps = 0
+        rotationSkipped = false
+        DebugLog.add("MyTube[rotate] sideways on ${if (isOnVideoPage()) "a video" else "another page"}")
         if (channelPage != null) return
         if (isOnVideoPage() && lastVideoIsPortrait != true) showRotationCover()
         // Without waiting for the page to be laid out sideways: that would only be
@@ -1448,7 +1458,7 @@ class MainActivity : AppCompatActivity() {
         // A page that's still loading has the button before the button does anything, so
         // it goes on trying, with the page in sight.
         val slowly = rotationTaps >= ROTATION_QUICK_TAPS
-        if (slowly || elapsed >= ROTATION_FALLBACK_MS) {
+        if (!rotationSkipped && (slowly || elapsed >= ROTATION_FALLBACK_MS)) {
             setAutoLandscape(true)
             hideRotationCover()
         }
@@ -1458,11 +1468,10 @@ class MainActivity : AppCompatActivity() {
         ) { result ->
             if (customView != null || browsing || !isLandscape()) return@evaluateJavascript
             val state = result.trim('"')
-            if (state != "wait") DebugLog.add("MyTube[rotate] after=${elapsed}ms taps=$rotationTaps state=$state")
-            if (state == "skip") {
-                hideRotationCover()
-                return@evaluateJavascript
-            }
+            if (state != "wait" && !(state == "skip" && rotationSkipped)) DebugLog.add("MyTube[rotate] after=${elapsed}ms taps=$rotationTaps state=$state")
+            // It may be about the video before, or the page before: not the last word.
+            rotationSkipped = state == "skip"
+            if (rotationSkipped) hideRotationCover()
             if (state == "armed") {
                 lastVideoIsPortrait = false
                 rotationTaps++
@@ -1472,6 +1481,7 @@ class MainActivity : AppCompatActivity() {
             if (elapsed < ROTATION_GIVE_UP_MS) {
                 val pause = when {
                     slowly -> ROTATION_SLOW_TAP_MS
+                    rotationSkipped -> ROTATION_TAP_MS
                     state == "armed" -> ROTATION_TAP_MS
                     elapsed < ROTATION_FALLBACK_MS -> ROTATION_POLL_MS
                     else -> ROTATION_TAP_MS

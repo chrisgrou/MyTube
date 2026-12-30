@@ -529,6 +529,8 @@ object FeedScript {
   var lastLoadAt = 0;
   var lastTouchAt = 0;
   window.addEventListener('pointerdown', function(e) {
+    // Sent by native to get into fullscreen, not by the user.
+    if (Date.now() <= fullscreenArmedUntil) return;
     if (e.isTrusted && e.target.closest && e.target.closest('.player-container')) lastTouchAt = Date.now();
   }, true);
   document.addEventListener('loadstart', function(e) {
@@ -1754,17 +1756,38 @@ object FeedScript {
     window.addEventListener(type, onTouchWhileArmed, { capture: true, passive: type !== 'touchend' });
   });
 
-  // 'skip': nothing to do here. 'wait': not ready yet, ask again. 'armed': send
+  var IN_BETWEEN_MAX_MS = 1500;
+  var inBetweenSince = 0;
+  var waitingFor = '';
+  function waitFor(what) {
+    if (waitingFor !== what) {
+      waitingFor = what;
+      try { window.MyTubeNative.logDebug('MyTube[rotate] waiting for ' + what); } catch (e) {}
+    }
+    return 'wait';
+  }
+
+  // 'skip': nothing to do here, for now. 'wait': not ready yet, ask again. 'armed': send
   // the touch now.
   window.__mytubeArmFullscreen = function() {
     if (location.pathname !== '/watch') return 'skip';
-    // Only asked when it isn't in fullscreen, so this is the page still leaving it.
-    if (document.fullscreenElement) return 'wait';
+    // Only asked when it isn't in fullscreen, so this is the page still entering or
+    // leaving it, or, if it lasts, thinking that it's there.
+    if (!document.fullscreenElement) inBetweenSince = 0;
+    else {
+      inBetweenSince = inBetweenSince || Date.now();
+      if (Date.now() - inBetweenSince > IN_BETWEEN_MAX_MS) {
+        inBetweenSince = 0;
+        document.exitFullscreen().catch(function() {});
+      }
+      return waitFor('leaving');
+    }
     var video = findActiveVideo();
-    if (!video) return 'wait';
+    if (!video) return waitFor('video');
     // A square one does go fullscreen: sideways, the page cuts off its bottom.
     if (video.videoHeight > video.videoWidth) return 'skip';
-    if (!document.querySelector(FULLSCREEN_BUTTON_SELECTOR)) return 'wait';
+    if (!document.querySelector(FULLSCREEN_BUTTON_SELECTOR)) return waitFor('button');
+    waitingFor = '';
     fullscreenArmedUntil = Date.now() + ARM_WINDOW_MS;
     return 'armed';
   };

@@ -145,7 +145,7 @@ class Prefs(context: Context) {
         private const val KEY_VIDEO_QUALITY = "video_quality"
         private const val KEY_VIDEO_VOLUME = "video_volume_2"
         // The number drops what v1.13.1 (_2) and v1.22.1 (_3) stored: YouTube had muted the videos, not the user.
-        private const val KEY_VIDEO_MUTED = "video_muted_3"
+        private const val KEY_VIDEO_MUTED = "video_muted_4"
         private const val KEY_CHAPTERS_OPEN = "chapters_open"
         private const val KEY_TVS = "tvs"
         private const val KEY_TV_SCREEN_ID = "tv_screen_id"
