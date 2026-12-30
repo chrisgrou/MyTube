@@ -532,12 +532,16 @@ object FeedScript {
   var CAST_ATTRIBUTE = 'data-mytube-cast';
   var CAST_ANCHOR = 'ytm-mobile-topbar-renderer button.topbar-button-search-button, .ytTopBarViewModelSearchButton button';
   var CAST_PX = 48;
+  var MINIMIZE_ATTRIBUTE = 'data-mytube-minimize';
+  function svgUrl(content) {
+    return 'url("data:image/svg+xml,' + encodeURIComponent(
+      '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">' + content + '</svg>') + '")';
+  }
   var CAST_CSS = (function() {
     function icon(more) {
-      return 'url("data:image/svg+xml,' + encodeURIComponent(
-        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">' +
+      return svgUrl(
         '<path fill="none" stroke="#000" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M3 8.5V6.5C3 5.67 3.67 5 4.5 5H19.5C20.33 5 21 5.67 21 6.5V17.5C21 18.33 20.33 19 19.5 19H14.5M3 15.5C4.93 15.5 6.5 17.07 6.5 19M3 12C6.87 12 10 15.13 10 19"/>' +
-        '<path d="M2.9 18.1a1 1 0 1 0 0.01 0z' + more + '"/></svg>') + '")';
+        '<path d="M2.9 18.1a1 1 0 1 0 0.01 0z' + more + '"/>');
     }
     var button = 'html[' + CAST_ATTRIBUTE + '] :is(' + CAST_ANCHOR + ')';
     return [
@@ -545,6 +549,14 @@ object FeedScript {
       button + ':has(svg)::before { content: ""; position: absolute; left: -' + CAST_PX + 'px; top: 0; ' +
         'width: ' + CAST_PX + 'px; height: 100%; background: currentColor; ' +
         '-webkit-mask: var(--mytube-cast-icon) center / 24px no-repeat; }',
+      // The mini player's, left of that. Only on a video's page.
+      'html[' + MINIMIZE_ATTRIBUTE + '] :is(' + CAST_ANCHOR + ') { margin-left: ' + 2 * CAST_PX + 'px; }',
+      'html[' + MINIMIZE_ATTRIBUTE + '] :is(' + CAST_ANCHOR + '):has(svg)::after { content: ""; position: absolute; left: -' + 2 * CAST_PX + 'px; top: 0; ' +
+        'width: ' + CAST_PX + 'px; height: 100%; background: currentColor; ' +
+        '-webkit-mask: ' + svgUrl('<path fill="none" stroke="#000" stroke-width="1.8" stroke-linejoin="round" d="M10 19H4.5C3.67 19 3 18.33 3 17.5V6.5C3 5.67 3.67 5 4.5 5H19.5C20.33 5 21 5.67 21 6.5V10"/><rect x="12.5" y="12.5" width="9" height="7" rx="1.2"/>') + ' center / 24px no-repeat; }',
+      // Signed out there's also "Open App", which leaves no room for its words.
+      'html[' + MINIMIZE_ATTRIBUTE + '] .mobile-topbar-header-sign-in-button .ytSpecButtonShapeNextButtonTextContent { display: none; }',
+      'html[' + MINIMIZE_ATTRIBUTE + '] .mobile-topbar-header-sign-in-button .ytSpecButtonShapeNextIcon { margin: 0; }',
       // On the "You" page the settings go third from the right, so that the other two are
       // where they are on Home. 40px wide, unlike them. The menu of other pages stays last:
       // the user tried it there and didn't like it.
@@ -566,6 +578,51 @@ object FeedScript {
     'yt-touch-feedback-shape:not([class*="ButtonShape"] *, button *) > ' +
     ':is(.ytSpecTouchFeedbackShapeFill, .ytSpecTouchFeedbackShapeStroke) { visibility: hidden !important; }';
 
+  // What this page is to the mini player (MiniPlayer.kt):
+  // 'page' the player's, in full; 'mini' the same, in the bar at the bottom;
+  // 'browse' the one behind it, without a video in the bar; 'browse-mini' with one;
+  // 'none' a page that has nothing to do with it.
+  var miniState = 'none';
+  var queuedIds = [];
+  try {
+    miniState = window.MyTubeNative.getMiniState() || 'none';
+    queuedIds = (window.MyTubeNative.getQueuedIds() || '').split(' ').filter(Boolean);
+  } catch (e) {}
+  function browsing() { return miniState.indexOf('browse') === 0; }
+
+  // On the picture of each video, what to do with it while another one plays: play it
+  // there instead or add it to the queue. On the player's own page a press on the video
+  // already does the first. Not elements, which YouTube would remove, but one drawn
+  // after the picture; see onPillTouch for presses.
+  var MINI_ATTRIBUTE = 'data-mytube-mini';
+  var QUEUED_ATTRIBUTE = 'data-mytube-queued';
+  var PILL_ANCHOR = 'a:is(.media-item-thumbnail-container, .ytLockupViewModelContentImage, .YtmCompactMediaItemImage)' +
+    '[href*="/watch?"]';
+  var PILL_PX = 40;
+  var MINI_CSS = (function() {
+    // Twice, to win over the rules for any of the two.
+    var both = 'html[' + MINI_ATTRIBUTE + '="browse-mini"][' + MINI_ATTRIBUTE + '] ';
+    var any = 'html:is([' + MINI_ATTRIBUTE + '="browse-mini"], [' + MINI_ATTRIBUTE + '="page"][' + WATCH_ATTRIBUTE + ']) ';
+    var stroke = '<path fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" d="';
+    return [
+      any + PILL_ANCHOR + ' { position: relative; --mytube-add: ' + svgUrl(stroke + 'M12 5V19M5 12H19"/>') + '; }',
+      any + PILL_ANCHOR + '[' + QUEUED_ATTRIBUTE + '] { --mytube-add: ' + svgUrl(stroke + 'M5 12.5L10 17.5L19 7.5"/>') + '; }',
+      any + PILL_ANCHOR + '::after { content: ""; position: absolute; z-index: 3; top: 6px; right: 6px; width: ' + PILL_PX + 'px; height: 36px; ' +
+        'border-radius: 18px; background: var(--mytube-add) center / 22px no-repeat, rgba(0, 0, 0, 0.72); }',
+      any + 'a.ytLockupViewModelContentImage::after { right: 18px; }',
+      both + PILL_ANCHOR + '::after { width: ' + 2 * PILL_PX + 'px; background: ' +
+        svgUrl('<path fill="#fff" d="M8 5.2V18.8L19 12z"/>') + ' 9px center / 22px no-repeat, ' +
+        'var(--mytube-add) ' + (PILL_PX + 9) + 'px center / 22px no-repeat, rgba(0, 0, 0, 0.72); }',
+      // So that the end of a list can be scrolled clear of the bar.
+      both + 'ytm-app { padding-bottom: 64px; }',
+      // Too small for these. The buttons in them can still be pressed by a script.
+      'html[' + MINI_ATTRIBUTE + '="mini"] #player-control-container { visibility: hidden !important; }',
+      'html[' + MINI_ATTRIBUTE + '="mini"] #player-control-container * { visibility: hidden !important; }',
+      // Down on the video is for the mini player, so those moves come to us.
+      '@media (orientation: portrait) { html[' + MINI_ATTRIBUTE + '="page"][' + WATCH_ATTRIBUTE + '] #player-container-id { touch-action: pan-x pan-up; } }'
+    ].join('\n');
+  })();
+
   // '' without a TV, 'paired' or 'connected'.
   var castState = '';
   try { castState = window.MyTubeNative.getCastState() || ''; } catch (e) {}
@@ -577,6 +634,8 @@ object FeedScript {
     // Outside of videos only for those who have a TV, and to choose it before the video.
     var shown = castState || location.pathname === '/watch' || onShortsPage();
     setRootAttribute(CAST_ATTRIBUTE, shown && location.pathname !== '/select_site' ? castState || 'none' : null);
+    setRootAttribute(MINIMIZE_ATTRIBUTE, miniState === 'page' && location.pathname === '/watch' ? '' : null);
+    setRootAttribute(MINI_ATTRIBUTE, miniState === 'none' ? null : miniState);
   }
 
   // What's pressed is the search button, but to the left of where it starts.
@@ -585,11 +644,12 @@ object FeedScript {
     if (!button || !document.documentElement.hasAttribute(CAST_ATTRIBUTE)) return;
     var x = (e.changedTouches ? e.changedTouches[0] : e).clientX;
     var left = button.getBoundingClientRect().left;
-    if (x >= left || x < left - CAST_PX) return;
+    var minimize = x < left - CAST_PX && document.documentElement.hasAttribute(MINIMIZE_ATTRIBUTE);
+    if (x >= left || x < left - (minimize ? 2 : 1) * CAST_PX) return;
     e.stopImmediatePropagation();
     if (e.type !== 'click') return;
     e.preventDefault();
-    try { window.MyTubeNative.openCast(); } catch (err) {}
+    try { minimize ? window.MyTubeNative.minimize() : window.MyTubeNative.openCast(); } catch (err) {}
   }
   ['touchstart', 'touchend', 'pointerdown', 'pointerup', 'mousedown', 'mouseup', 'click'].forEach(function(type) {
     window.addEventListener(type, onCastTouch, { capture: true, passive: type !== 'click' });
@@ -1042,7 +1102,7 @@ object FeedScript {
     if (!document.getElementById('mytube-page-style')) {
       var style = document.createElement('style');
       style.id = 'mytube-page-style';
-      style.textContent = HOME_CSS + WATCH_CSS + COMMENTS_CSS + REPLY_CSS + HIDE_CSS + '\n' + CAST_CSS + '\n' + CARD_PRESS_CSS;
+      style.textContent = HOME_CSS + WATCH_CSS + COMMENTS_CSS + REPLY_CSS + HIDE_CSS + '\n' + CAST_CSS + '\n' + CARD_PRESS_CSS + '\n' + MINI_CSS;
       (document.head || document.documentElement).appendChild(style);
     }
   }
@@ -1051,6 +1111,7 @@ object FeedScript {
     try { applyPageStyle(); } catch (e) { console.error('MyTube applyPageStyle failed', e); }
     try { applyFilter(); } catch (e) { console.error('MyTube applyFilter failed', e); }
     try { applyReplies(); } catch (e) { console.error('MyTube applyReplies failed', e); }
+    try { applyQueued(); reportBottom(); } catch (e) { console.error('MyTube mini failed', e); }
     try { applyShortTitles(); } catch (e) { console.error('MyTube applyShortTitles failed', e); }
     try { reportShortPanel(); } catch (e) { console.error('MyTube reportShortPanel failed', e); }
     try { applyReplyBox(); } catch (e) { console.error('MyTube applyReplyBox failed', e); }
@@ -1092,7 +1153,8 @@ object FeedScript {
         break;
       }
     }
-    setPullToRefreshAllowed(!nestedScrollable && !onShortsPage());
+    var onPlayer = miniState === 'page' && location.pathname === '/watch' && e.target.closest && e.target.closest('#player-container-id');
+    setPullToRefreshAllowed(!nestedScrollable && !onShortsPage() && !onPlayer);
   }, { capture: true, passive: true });
 
   document.addEventListener('touchend', function() {
@@ -1289,6 +1351,145 @@ object FeedScript {
     }
     return best;
   }
+
+  // ---------------------------------------------------------------------------
+  // The mini player and the queue: see MiniPlayer.kt.
+  // ---------------------------------------------------------------------------
+  function videoIdIn(url) {
+    return (/[?&]v=([\w-]{11})/.exec(url) || [])[1] || '';
+  }
+
+  window.__mytubeSetMini = function(state) {
+    miniState = state;
+    applyCast();
+    applyQueued();
+    // A tall player isn't always kept on screen while the page is scrolled.
+    var box = playerBox();
+    if (state === 'mini' && box && box.top < 0) window.scrollTo(0, 0);
+  };
+  window.__mytubeSetQueue = function(ids) {
+    queuedIds = ids.split(' ').filter(Boolean);
+    applyQueued();
+  };
+
+  function applyQueued() {
+    var anchors = document.querySelectorAll(PILL_ANCHOR);
+    for (var i = 0; i < anchors.length; i++) {
+      var queued = queuedIds.indexOf(videoIdIn(anchors[i].getAttribute('href'))) >= 0;
+      if (queued !== anchors[i].hasAttribute(QUEUED_ATTRIBUTE)) anchors[i].toggleAttribute(QUEUED_ATTRIBUTE, queued);
+    }
+  }
+
+  function playerBox() {
+    // The second is the place kept for the first, which is empty while it loads.
+    var players = document.querySelectorAll('#player-container-id, .player-placeholder');
+    for (var i = 0; i < players.length; i++) {
+      var box = players[i].getBoundingClientRect();
+      if (box.width && box.height) return box;
+    }
+    return null;
+  }
+  // As parts of the page's width, which native knows in its own pixels.
+  window.__mytubePlayerBox = function() {
+    var box = location.pathname === '/watch' && playerBox();
+    return box ? [box.left, box.top, box.width, box.height].map(function(n) { return n / window.innerWidth; }) : null;
+  };
+
+  // Where the bar can go: above YouTube's own at the bottom, or nowhere (-1) with a menu
+  // or dialog open, which the bar would cover.
+  var lastBottom = null;
+  function reportBottom() {
+    if (!browsing()) return;
+    var tabs = document.querySelector('ytm-pivot-bar-renderer');
+    var box = tabs && tabs.getBoundingClientRect();
+    var bottom = box && box.height ? Math.max(0, window.innerHeight - box.top) : 0;
+    var there = document.elementFromPoint(window.innerWidth / 2, window.innerHeight - bottom - 32);
+    if (there && there.closest('[class*="BottomSheet"], [class*="Scrim"], ytw-scrim, bottom-sheet-container, dialog, .dialog-container, ytm-engagement-panel')) bottom = -1;
+    var report = bottom < 0 ? -1 : bottom / window.innerWidth;
+    if (report === lastBottom) return;
+    lastBottom = report;
+    try { window.MyTubeNative.setMiniBottom(report); } catch (e) {}
+  }
+  // A menu slides in and out without changing what's in the page.
+  if (browsing()) setInterval(reportBottom, 250);
+
+  function toggleQueued(anchor) {
+    var card = anchor.closest('ytm-media-item, .ytLockupViewModelHost, ytm-compact-video-renderer') || anchor.parentElement;
+    var title = card.querySelector('h3, h4');
+    var channel = card.querySelector('ytm-badge-and-byline-renderer, .ytContentMetadataViewModelMetadataText, .YtmCompactMediaItemByline');
+    window.MyTubeNative.toggleQueued(anchor.href, title ? title.textContent.trim() : '', channel ? channel.textContent.split('•')[0].trim() : '');
+  }
+
+  function onPillTouch(e) {
+    var anchor = e.target && e.target.closest && e.target.closest(PILL_ANCHOR);
+    if (!anchor) return;
+    var pill = getComputedStyle(anchor, '::after');
+    if (pill.content === 'none') return;
+    var point = e.changedTouches ? e.changedTouches[0] : e;
+    var box = anchor.getBoundingClientRect();
+    var width = parseFloat(pill.width);
+    var x = point.clientX - (box.right - parseFloat(pill.right) - width);
+    // A little more than what's drawn, up to the edges of the picture.
+    if (x < -4 || point.clientX > box.right || point.clientY > box.top + parseFloat(pill.top) + parseFloat(pill.height) + 4) return;
+    e.stopImmediatePropagation();
+    if (e.type !== 'click') return;
+    e.preventDefault();
+    try {
+      if (width > PILL_PX && x < PILL_PX) window.MyTubeNative.openVideo(anchor.href, true);
+      else toggleQueued(anchor);
+    } catch (err) {}
+  }
+  ['touchstart', 'touchend', 'pointerdown', 'pointerup', 'mousedown', 'mouseup', 'click'].forEach(function(type) {
+    window.addEventListener(type, onPillTouch, { capture: true, passive: type !== 'click' });
+  });
+
+  // The page behind the mini player has no player: its videos open in the one that has.
+  window.addEventListener('click', function(e) {
+    if (!browsing()) return;
+    var anchor = e.target && e.target.closest && e.target.closest('a[href]');
+    if (!anchor || !/^\/(watch$|shorts\/)/.test(anchor.pathname)) return;
+    var button = e.target.closest('button');
+    if (button && anchor.contains(button)) return;
+    e.stopImmediatePropagation();
+    e.preventDefault();
+    try { window.MyTubeNative.openVideo(anchor.href, false); } catch (err) {}
+  }, true);
+
+  // The queue goes before whatever YouTube has next, by itself or with its button.
+  document.addEventListener('ended', function(e) {
+    var player = playerOf(e.target);
+    if (!queuedIds.length || location.pathname !== '/watch' || !player || player.classList.contains('ad-showing')) return;
+    try { window.MyTubeNative.playNextInQueue(); } catch (err) {}
+  }, true);
+  window.addEventListener('click', function(e) {
+    var button = queuedIds.length && e.isTrusted && e.target.closest && e.target.closest('.player-middle-controls-prev-next-button');
+    if (!button || button !== document.querySelectorAll('.player-middle-controls-prev-next-button')[1]) return;
+    e.stopImmediatePropagation();
+    e.preventDefault();
+    try { window.MyTubeNative.playNextInQueue(); } catch (err) {}
+  }, true);
+
+  // A finger that pulls the video down.
+  var PULL_PX = 56;
+  var pull = null;
+  window.addEventListener('touchstart', function(e) {
+    var touch = e.touches[0];
+    pull = e.touches.length === 1 && miniState === 'page' && location.pathname === '/watch' && !document.fullscreenElement &&
+      window.innerHeight > window.innerWidth && e.target.closest && e.target.closest('#player-container-id')
+      ? { x: touch.clientX, y: touch.clientY } : null;
+  }, { capture: true, passive: true });
+  window.addEventListener('touchmove', function(e) {
+    if (!pull) return;
+    var right = Math.abs(e.touches[0].clientX - pull.x);
+    var down = e.touches[0].clientY - pull.y;
+    // Along the progress bar, or up.
+    if (e.touches.length > 1 || right > 24 && right > down || down < -24) {
+      pull = null;
+    } else if (down > PULL_PX) {
+      pull = null;
+      try { window.MyTubeNative.minimize(); } catch (err) {}
+    }
+  }, { capture: true, passive: true });
 
   // Queried by native right after fullscreen starts, to confirm the reported
   // shape belonged to the video actually being watched.

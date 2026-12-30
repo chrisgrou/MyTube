@@ -7,6 +7,7 @@ import android.view.ViewGroup
 import android.widget.TextView
 import androidx.annotation.LayoutRes
 import androidx.core.view.isVisible
+import com.chrisgrou.mytube.QueuedVideo
 import com.chrisgrou.mytube.R
 import com.google.android.material.bottomsheet.BottomSheetBehavior
 import com.google.android.material.bottomsheet.BottomSheetDialog
@@ -50,6 +51,33 @@ fun showTextSheet(context: Context, title: CharSequence, lines: List<String>) =
             container.addView(item)
         }
     }
+
+/** [onPlay] closes it; [onRemove] leaves it open for as long as there are more. */
+fun showQueueSheet(
+    context: Context,
+    videos: List<QueuedVideo>,
+    onPlay: (QueuedVideo) -> Unit,
+    onRemove: (QueuedVideo) -> Unit,
+) = showListSheet(context, context.getString(R.string.queue_title), context.getString(R.string.queue_summary)) { container, sheet ->
+    videos.forEach { video ->
+        val item = LayoutInflater.from(container.context).inflate(R.layout.item_queued, container, false)
+        item.findViewById<TextView>(R.id.queuedTitle).text = video.title.ifEmpty { video.id }
+        item.findViewById<TextView>(R.id.queuedChannel).apply {
+            text = video.channel
+            isVisible = video.channel.isNotEmpty()
+        }
+        item.setOnClickListener {
+            sheet.dismiss()
+            onPlay(video)
+        }
+        item.findViewById<View>(R.id.queuedRemove).setOnClickListener {
+            container.removeView(item)
+            onRemove(video)
+            if (container.childCount == 0) sheet.dismiss()
+        }
+        container.addView(item)
+    }
+}
 
 private fun showListSheet(
     context: Context,

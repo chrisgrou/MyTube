@@ -27,6 +27,8 @@ class WebAppInterface(
     private val onOpenChannel: (url: String) -> Boolean,
     private val castState: () -> String,
     private val onOpenCast: () -> Unit,
+    /** Null for a page that has nothing to do with the mini player. */
+    private val mini: MiniPlayerBridge? = null,
 ) {
 
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -100,6 +102,40 @@ class WebAppInterface(
         mainHandler.post { onOpenCast() }
     }
 
+    /** What the page is to the mini player: see miniState in FeedScript.kt. */
+    @JavascriptInterface
+    fun getMiniState(): String = mini?.state() ?: "none"
+
+    @JavascriptInterface
+    fun getQueuedIds(): String = mini?.queuedIds().orEmpty()
+
+    @JavascriptInterface
+    fun minimize() {
+        mainHandler.post { mini?.minimize() }
+    }
+
+    /** From the page behind the player's: in the mini player, or else in full. */
+    @JavascriptInterface
+    fun openVideo(url: String, inMini: Boolean) {
+        mainHandler.post { mini?.openVideo(url, inMini) }
+    }
+
+    @JavascriptInterface
+    fun toggleQueued(url: String, title: String, channel: String) {
+        mainHandler.post { mini?.toggleQueued(url, title, channel) }
+    }
+
+    @JavascriptInterface
+    fun playNextInQueue() {
+        mainHandler.post { mini?.playNextInQueue() }
+    }
+
+    /** What's free under the mini player, as a part of the page's width, or -1 if it's to be hidden. */
+    @JavascriptInterface
+    fun setMiniBottom(bottom: Double) {
+        mainHandler.post { mini?.setBottom(bottom.toFloat()) }
+    }
+
     /** For the back arrow of YouTube's settings; false if the page is to go back by itself. */
     @JavascriptInterface
     fun leaveYouTubeSettings(): Boolean = onLeaveYouTubeSettings()
@@ -160,4 +196,15 @@ class WebAppInterface(
         prefs.videoVolume = volume.toFloat().coerceIn(0f, 1f)
         prefs.videoMuted = muted
     }
+}
+
+/** All but the first two are called on the main thread. */
+interface MiniPlayerBridge {
+    fun state(): String
+    fun queuedIds(): String
+    fun minimize()
+    fun openVideo(url: String, inMini: Boolean)
+    fun toggleQueued(url: String, title: String, channel: String)
+    fun playNextInQueue()
+    fun setBottom(partOfWidth: Float)
 }

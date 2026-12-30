@@ -103,4 +103,19 @@
     <string name="remote_to_phone">Στο κινητό</string>
     <string name="remote_play_this">Παίξε αυτό στην TV</string>
     <string name="remote_disconnect">Αποσύνδεση</string>
+
+    <string name="mini_play">Αναπαραγωγή</string>
+    <string name="mini_pause">Παύση</string>
+    <string name="mini_next">Επόμενο</string>
+    <string name="mini_close">Κλείσιμο</string>
+    <string name="mini_not_ready">Το βίντεο δεν έχει φορτώσει ακόμα</string>
+    <string name="queue_title">Ουρά</string>
+    <string name="queue_summary">Παίζουν με τη σειρά, μετά από αυτό που παίζει τώρα. Πάτα ένα για να παίξει αμέσως.</string>
+    <string name="queue_remove">Αφαίρεση από την ουρά</string>
+    <string name="queue_added">Στην ουρά: %1$d</string>
+    <string name="queue_removed">Βγήκε από την ουρά</string>
+    <string name="queue_close_title">Κλείσιμο του player;</string>
+    <string name="queue_close_summary">Η ουρά θα αδειάσει. Βίντεο που περιμένουν: %1$d</string>
+    <string name="queue_close_confirm">Κλείσιμο και άδειασμα</string>
+    <string name="queue_close_cancel">Ακύρωση</string>
 </resources>

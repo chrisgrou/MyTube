@@ -48,6 +48,7 @@ import com.chrisgrou.mytube.cast.TvPairingActivity
 import com.chrisgrou.mytube.cast.TvRemoteSheet
 import com.chrisgrou.mytube.cast.fetchTitleAndChannel
 import com.chrisgrou.mytube.ui.showChoiceSheet
+import com.chrisgrou.mytube.ui.showQueueSheet
 import java.util.Locale
 
 const val HOME_URL = "https://m.youtube.com/"
@@ -94,6 +95,22 @@ class MainActivity : AppCompatActivity() {
     /** Open over the page, while looking at the channel of someone who commented. */
     private var channelPage: ChannelPage? = null
     private var resumeAfterChannel = false
+
+    private lateinit var miniPlayer: MiniPlayer
+    private lateinit var browseContainer: FrameLayout
+    private val queue = PlayQueue(::onQueueChanged)
+
+    /** Made the first time a video is minimized, and kept behind the player's page after that. */
+    private var browsePage: BrowsePage? = null
+
+    /** The user is looking at [browsePage], with the player's page in the bar or (without [inMini]) closed. */
+    @Volatile
+    private var browsing = false
+    @Volatile
+    private var inMini = false
+
+    /** Where in the player's history back leads to [browsePage] instead. */
+    private var historyBeforeBrowsing = -1
 
     /**
      * Shape of the most recently played video, reported from the page. Decides
@@ -178,6 +195,7 @@ class MainActivity : AppCompatActivity() {
             val keyboard = insets.getInsets(WindowInsetsCompat.Type.ime())
             view.setPadding(bars.left, bars.top, bars.right, maxOf(bars.bottom, keyboard.bottom))
             keyboardOpen = insets.isVisible(WindowInsetsCompat.Type.ime())
+            placeMini()
             WindowInsetsCompat.CONSUMED
         }
         ViewCompat.requestApplyInsets(rootContainer)
@@ -190,16 +208,34 @@ class MainActivity : AppCompatActivity() {
                 onShowKeyboard = ::showKeyboard,
                 onShortPanelOpen = { open -> shortPanelOpen = open },
                 onPlaybackChanged = ::onPageReport,
-                onVideoAspectChanged = { isPortrait -> lastVideoIsPortrait = isPortrait },
+                onVideoAspectChanged = { isPortrait ->
+                    lastVideoIsPortrait = isPortrait
+                    findVideoForMini()
+                },
                 onOpenChannel = ::openChannel,
                 castState = { castState },
                 onOpenCast = ::onCastButtonPressed,
+                mini = miniBridge { if (browsing) "mini" else "page" },
             )
         )
 
         PlaybackControl.send = { command, value ->
-            if (tvCast.info != null) tvCast.control(command, value) else controlPage(command, value)
+            when {
+                command == PlaybackCommand.NEXT && queue.size > 0 -> playNextInQueue()
+                tvCast.info != null -> tvCast.control(command, value)
+                else -> controlPage(command, value)
+            }
         }
+
+        browseContainer = findViewById(R.id.browseContainer)
+        miniPlayer = MiniPlayer(
+            bar = findViewById(R.id.miniPlayer),
+            frame = findViewById(R.id.playerFrame),
+            control = { command -> PlaybackControl.send?.invoke(command, 0) },
+            onOpen = ::openPlayerPage,
+            onQueue = ::showQueue,
+            onClose = ::onMiniClosePressed,
+        )
 
         adBlockEnabled = Prefs(this).blockAds
 
@@ -227,6 +263,7 @@ class MainActivity : AppCompatActivity() {
                 swipeRefresh.isRefreshing = false
                 swipeRefresh.isEnabled = true
                 updateSettingsButton()
+                findVideoForMini()
             }
 
             // YouTube navigates to its own Settings page (and elsewhere) mostly via
@@ -241,7 +278,7 @@ class MainActivity : AppCompatActivity() {
 
         webView.webChromeClient = object : WebChromeClient() {
             override fun onProgressChanged(view: WebView, newProgress: Int) {
-                if (channelPage == null) showProgress(newProgress)
+                if (channelPage == null && !browsing) showProgress(newProgress)
             }
 
             override fun onShowCustomView(view: View, callback: CustomViewCallback) {
@@ -303,7 +340,7 @@ class MainActivity : AppCompatActivity() {
         if (resumeAfterChannel) controlPage("pause")
         channelPage = ChannelPage(
             container = findViewById(R.id.rootContainer),
-            above = swipeRefresh,
+            above = findViewById(R.id.playerFrame),
             background = getColor(if (isDarkTheme()) R.color.page_dark else R.color.white),
             bridge = WebAppInterface(
                 context = this,
@@ -355,9 +392,236 @@ class MainActivity : AppCompatActivity() {
         setIntent(intent)
         youTubeUrlFrom(intent)?.let {
             closeChannel(resume = false)
-            webView.loadUrl(it)
+            if (browsing && !BrowsePage.isVideo(it)) {
+                browsePage?.webView?.loadUrl(it)
+            } else {
+                openVideo(it, inMiniPlayer = false)
+            }
         }
     }
+
+    /** The one the user is looking at. */
+    private fun currentPage(): WebView = browsePage?.webView?.takeIf { browsing } ?: webView
+
+    /** [state] is asked for from the page's thread. */
+    private fun miniBridge(state: () -> String) = object : MiniPlayerBridge {
+        override fun state() = state()
+        override fun queuedIds() = queue.ids
+        override fun minimize() = this@MainActivity.minimize()
+        override fun openVideo(url: String, inMini: Boolean) = this@MainActivity.openVideo(url, inMini)
+        override fun toggleQueued(url: String, title: String, channel: String) {
+            val id = VIDEO_ID_IN_URL.find(url)?.groupValues?.get(1) ?: return
+            val added = queue.toggle(QueuedVideo(id, title, channel))
+            val message = if (added) getString(R.string.queue_added, queue.size) else getString(R.string.queue_removed)
+            Toast.makeText(this@MainActivity, message, Toast.LENGTH_SHORT).show()
+        }
+        override fun playNextInQueue() = this@MainActivity.playNextInQueue()
+        override fun setBottom(partOfWidth: Float) {
+            miniBottom = partOfWidth
+            placeMini()
+        }
+    }
+
+    private var miniBottom = 0f
+
+    private fun placeMini() {
+        val hidden = miniBottom < 0 || keyboardOpen
+        miniPlayer.setPlace((miniBottom.coerceAtLeast(0f) * browseContainer.width).toInt(), hidden)
+    }
+
+    /** Puts the video in the bar, over a page to look around in. */
+    private fun minimize() {
+        if (browsing || !isOnVideoPage() || customView != null || channelPage != null) return
+        webView.evaluateJavascript(PLAYER_BOX_JS) { result ->
+            val box = parseBox(result)
+            if (box == null) {
+                showMessage(getString(R.string.mini_not_ready))
+                return@evaluateJavascript
+            }
+            if (browsing || !isOnVideoPage()) return@evaluateJavascript
+            miniPlayer.setVideo(box)
+            showBrowsePage(withMini = true)
+        }
+    }
+
+    private fun showBrowsePage(withMini: Boolean) {
+        val from = pageBeforeVideo()
+        val isDark = isDarkTheme()
+        val background = getColor(if (isDark) R.color.page_dark else R.color.white)
+        browsing = true
+        inMini = withMini
+        historyBeforeBrowsing = webView.copyBackForwardList().currentIndex
+        hideRotationCover()
+        setAutoLandscape(false)
+        val existing = browsePage
+        if (existing == null) {
+            browsePage = createBrowsePage(background).also { it.webView.loadUrl(from ?: HOME_URL) }
+        } else if (from != null) {
+            existing.webView.loadUrl(from)
+        }
+        browseContainer.visibility = View.VISIBLE
+        miniPlayer.setColors(
+            background = if (isDark) getColor(R.color.surface) else background,
+            foreground = getColor(if (isDark) R.color.white else R.color.black),
+        )
+        placeMini()
+        if (withMini) {
+            showInMini()
+            miniPlayer.minimize()
+        } else {
+            miniPlayer.close()
+        }
+        browsePage?.webView?.requestFocus()
+        onBrowsingChanged()
+    }
+
+    /**
+     * The list or channel the video was opened from. Null if that's the page that's already
+     * behind it, where the user is to find things as they left them.
+     */
+    private fun pageBeforeVideo(): String? {
+        val history = webView.copyBackForwardList()
+        for (index in history.currentIndex - 1 downTo maxOf(historyBeforeBrowsing + 1, 0)) {
+            val url = history.getItemAtIndex(index).url
+            if (!BrowsePage.isVideo(url) && Uri.parse(url).host == HOME_HOST) return url
+        }
+        return null
+    }
+
+    private fun createBrowsePage(background: Int) = BrowsePage(
+        container = browseContainer,
+        background = background,
+        bridge = { refresh ->
+            WebAppInterface(
+                context = this,
+                onSetPullToRefreshAllowed = { allowed -> refresh.isEnabled = allowed },
+                onLeaveYouTubeSettings = ::returnToAppSettings,
+                onShowKeyboard = {},
+                onShortPanelOpen = {},
+                // Only the player's page is to be heard.
+                onPlaybackChanged = { info ->
+                    if (info.playing && info.audible) {
+                        browsePage?.webView?.evaluateJavascript("window.__mytubeControl('${PlaybackCommand.PAUSE}', 0);", null)
+                    }
+                },
+                onVideoAspectChanged = {},
+                onOpenChannel = { false },
+                castState = { castState },
+                onOpenCast = ::onCastButtonPressed,
+                mini = miniBridge { if (inMini) "browse-mini" else "browse" },
+            )
+        },
+        isAdBlockEnabled = { adBlockEnabled },
+        onProgress = { if (browsing) showProgress(it) },
+        openOutside = ::openOutside,
+        onUrlChanged = ::updateSettingsButton,
+        onVideo = { url -> openVideo(url, inMiniPlayer = false) },
+    )
+
+    /** The video from the bar, in full. */
+    private fun openPlayerPage() {
+        if (!browsing) return
+        browsing = false
+        inMini = false
+        miniPlayer.expand {
+            if (!browsing) browseContainer.visibility = View.INVISIBLE
+        }
+        webView.requestFocus()
+        onBrowsingChanged()
+        if (isLandscape()) onTurnedSideways()
+    }
+
+    private fun openVideo(url: String, inMiniPlayer: Boolean) {
+        val stayInMini = inMiniPlayer && inMini
+        val isPlayingIt = inMini && VIDEO_ID_IN_URL.find(url)?.groupValues?.get(1) == videoIdOnPage()
+        if (!isPlayingIt) {
+            if (browsing) {
+                // Until the next page is there, the last video would go on.
+                controlPage(PlaybackCommand.PAUSE)
+                historyBeforeBrowsing = webView.copyBackForwardList().currentIndex + 1
+            }
+            webView.loadUrl(url)
+        }
+        if (browsing && !stayInMini) openPlayerPage()
+    }
+
+    private fun playNextInQueue() {
+        val next = queue.take() ?: return
+        playFromQueue(next)
+    }
+
+    private fun playFromQueue(video: QueuedVideo) {
+        if (browsing) historyBeforeBrowsing = webView.copyBackForwardList().currentIndex + 1
+        webView.loadUrl(video.url)
+    }
+
+    private fun showQueue() = showQueueSheet(
+        context = this,
+        videos = queue.list(),
+        onPlay = { video -> queue.take(video.id)?.let(::playFromQueue) },
+        onRemove = { video -> queue.take(video.id) },
+    )
+
+    private fun onQueueChanged() {
+        val js = "window.__mytubeSetQueue && window.__mytubeSetQueue('${queue.ids}');"
+        for (page in listOfNotNull(webView, browsePage?.webView)) page.evaluateJavascript(js, null)
+        showInMini()
+        if (playbackServiceRunning && tvCast.info == null) {
+            showInNotification(PlaybackControl.info.copy(hasNext = pageInfo.hasNext || queue.size > 0))
+        }
+    }
+
+    private fun showInMini() {
+        if (!inMini) return
+        val info = tvCast.info ?: pageInfo
+        val title = info.title.ifEmpty { webView.title.orEmpty().removeSuffix(" - YouTube") }
+        miniPlayer.show(info.copy(title = title, hasNext = info.hasNext || queue.size > 0), queue.size)
+    }
+
+    private fun onMiniClosePressed() {
+        if (queue.size == 0) return closeVideo()
+        showChoiceSheet(
+            context = this,
+            title = getString(R.string.queue_close_title),
+            summary = getString(R.string.queue_close_summary, queue.size),
+            options = listOf(getString(R.string.queue_close_confirm), getString(R.string.queue_close_cancel)),
+        ) { index -> if (index == 0) closeVideo() }
+    }
+
+    /** Leaves only the page to look around in. */
+    private fun closeVideo() {
+        queue.clear()
+        controlPage(PlaybackCommand.PAUSE)
+        pageInfo = pageInfo.copy(playing = false)
+        keepScreenOn(false)
+        if (tvCast.info == null) stopPlaybackService()
+        showBrowsePage(withMini = false)
+    }
+
+    private fun onBrowsingChanged() {
+        val player = if (browsing) "mini" else "page"
+        val behind = if (inMini) "browse-mini" else "browse"
+        webView.evaluateJavascript("window.__mytubeSetMini && window.__mytubeSetMini('$player');", null)
+        browsePage?.webView?.evaluateJavascript("window.__mytubeSetMini && window.__mytubeSetMini('$behind');", null)
+        showProgress(100)
+        updateSettingsButton()
+    }
+
+    /** Another video may be of another shape, and so may the page after turning the phone. */
+    private fun findVideoForMini() {
+        if (!inMini) return
+        handler.removeCallbacks(findVideoRunnable)
+        handler.postDelayed(findVideoRunnable, FIND_VIDEO_MS)
+    }
+
+    private val findVideoRunnable = Runnable {
+        webView.evaluateJavascript(PLAYER_BOX_JS) { result ->
+            if (inMini) parseBox(result)?.let(miniPlayer::setVideo)
+        }
+    }
+
+    private fun parseBox(result: String?): List<Float>? =
+        result?.trim('[', ']')?.split(",")?.mapNotNull { it.trim().toFloatOrNull() }?.takeIf { it.size == 4 }
 
     /** The YouTube link that was tapped in another app, or shared from it. */
     private fun youTubeUrlFrom(intent: Intent?): String? {
@@ -395,12 +659,12 @@ class MainActivity : AppCompatActivity() {
         }
         if (state == castState) return
         castState = state
-        for (page in listOfNotNull(webView, channelPage?.webView)) {
+        for (page in listOfNotNull(webView, channelPage?.webView, browsePage?.webView)) {
             page.evaluateJavascript("window.__mytubeSetCastState && window.__mytubeSetCastState('$state');", null)
         }
     }
 
-    private fun isOnYouTubeSettings() = webView.url?.let { Uri.parse(it).path } == SETTINGS_PAGE_PATH
+    private fun isOnYouTubeSettings() = currentPage().url?.let { Uri.parse(it).path } == SETTINGS_PAGE_PATH
 
     private fun showKeyboard() {
         if (keyboardOpen) return
@@ -416,7 +680,8 @@ class MainActivity : AppCompatActivity() {
         if (!cameFromAppSettings) return false
         cameFromAppSettings = false
         runOnUiThread {
-            if (webView.canGoBack()) webView.goBack() else webView.loadUrl(HOME_URL)
+            val page = currentPage()
+            if (page.canGoBack()) page.goBack() else page.loadUrl(HOME_URL)
             startActivity(Intent(this, SettingsActivity::class.java))
         }
         return true
@@ -424,17 +689,26 @@ class MainActivity : AppCompatActivity() {
 
     private fun isOnVideoPage() = webView.url?.let { Uri.parse(it).path } == "/watch"
 
-    private fun videoIdOnPage(): String? = VIDEO_ID_IN_URL.find(webView.url ?: "")?.groupValues?.get(1)
+    /** None once the user has closed it, although the page is still there. */
+    private fun videoIdOnPage(): String? =
+        if (browsing && !inMini) null else VIDEO_ID_IN_URL.find(webView.url ?: "")?.groupValues?.get(1)
 
     private fun controlPage(command: String, value: Long = 0) {
         webView.evaluateJavascript("window.__mytubeControl && window.__mytubeControl('$command', $value);", null)
     }
 
     private fun onPageReport(info: PlaybackInfo) {
+        if (browsing && !inMini) {
+            // Closed while it was still loading.
+            if (info.playing) controlPage(PlaybackCommand.PAUSE)
+            return
+        }
+        if (info.videoId != pageInfo.videoId) findVideoForMini()
         pageInfo = info
+        showInMini()
         keepScreenOn(info.playing)
         if (tvCast.info == null) {
-            updatePlaybackService(info)
+            updatePlaybackService(info.copy(hasNext = info.hasNext || queue.size > 0))
         } else if (info.playing && SystemClock.elapsedRealtime() < keepPagePausedUntil) {
             // It was still loading when it was sent to the TV, too early to be paused.
             controlPage(PlaybackCommand.PAUSE)
@@ -548,6 +822,7 @@ class MainActivity : AppCompatActivity() {
             holdPageVisible(false)
             if (showInNotification(info)) playbackServiceRunning = true
             tvRemote?.show(info)
+            showInMini()
             updateCastState()
         }
 
@@ -763,6 +1038,10 @@ class MainActivity : AppCompatActivity() {
         private const val STOP_SERVICE_DELAY_MS = 45_000L
         private const val STOP_SERVICE_DELAY_BACKGROUND_MS = 10 * 60_000L
 
+        private const val HOME_HOST = "m.youtube.com"
+        private const val PLAYER_BOX_JS = "window.__mytubePlayerBox && window.__mytubePlayerBox()"
+        private const val FIND_VIDEO_MS = 400L
+
         private const val KEEP_PAGE_PAUSED_MS = 15_000L
         private val VIDEO_ID_IN_URL = Regex("(?:/watch\\?(?:.*&)?v=|/shorts/)([\\w-]{11})")
 
@@ -901,10 +1180,9 @@ class MainActivity : AppCompatActivity() {
         phoneTurned?.enable()
         adBlockEnabled = Prefs(this).blockAds
         // Picks up a filter toggle change made in Settings without a full reload.
-        webView.evaluateJavascript(
-            "window.__mytubeApplyFilter && window.__mytubeApplyFilter();",
-            null
-        )
+        for (page in listOfNotNull(webView, browsePage?.webView)) {
+            page.evaluateJavascript("window.__mytubeApplyFilter && window.__mytubeApplyFilter();", null)
+        }
         // A TV may have been added or removed there.
         updateCastState()
     }
@@ -927,22 +1205,30 @@ class MainActivity : AppCompatActivity() {
 
         nudgePageRelayout()
         handler.removeCallbacks(rotationFullscreenRunnable)
+        if (browsing) {
+            findVideoForMini()
+            return
+        }
         if (customView != null) {
             if (!isLandscape() && fullscreenFollowsRotation) leaveFullscreenIfActive()
             return
         }
         if (isLandscape()) {
-            rotatedAt = SystemClock.uptimeMillis()
-            rotationTaps = 0
-            if (channelPage != null) return
-            if (isOnVideoPage() && lastVideoIsPortrait != true) showRotationCover()
-            // Without waiting for the page to be laid out sideways: that would only be
-            // seen as a longer black screen, with the video going on behind it.
-            attemptFullscreenAfterRotation()
+            onTurnedSideways()
         } else {
             uncoverWhen("!document.fullscreenElement && innerWidth < innerHeight")
             setAutoLandscape(false)
         }
+    }
+
+    private fun onTurnedSideways() {
+        rotatedAt = SystemClock.uptimeMillis()
+        rotationTaps = 0
+        if (channelPage != null) return
+        if (isOnVideoPage() && lastVideoIsPortrait != true) showRotationCover()
+        // Without waiting for the page to be laid out sideways: that would only be
+        // seen as a longer black screen, with the video going on behind it.
+        attemptFullscreenAfterRotation()
     }
 
     private fun isLandscape() =
@@ -955,7 +1241,7 @@ class MainActivity : AppCompatActivity() {
      * sideways and a video that's still loading has no dimensions yet.
      */
     private fun attemptFullscreenAfterRotation() {
-        if (customView != null || channelPage != null || !isLandscape()) return
+        if (customView != null || channelPage != null || browsing || !isLandscape()) return
         val elapsed = SystemClock.uptimeMillis() - rotatedAt
         val outOfTaps = rotationTaps == ROTATION_MAX_TAPS
         if (outOfTaps || elapsed >= ROTATION_FALLBACK_MS) {
@@ -967,7 +1253,7 @@ class MainActivity : AppCompatActivity() {
         webView.evaluateJavascript(
             "window.__mytubeArmFullscreen ? window.__mytubeArmFullscreen() : 'skip'"
         ) { result ->
-            if (customView != null || !isLandscape()) return@evaluateJavascript
+            if (customView != null || browsing || !isLandscape()) return@evaluateJavascript
             val state = result.trim('"')
             if (state != "wait") DebugLog.add("MyTube[rotate] after=${elapsed}ms taps=$rotationTaps state=$state")
             if (state == "skip") {
@@ -1115,6 +1401,25 @@ class MainActivity : AppCompatActivity() {
                 }
                 return true
             }
+            if (browsing) {
+                val page = currentPage()
+                if (page.canGoBack()) {
+                    page.goBack()
+                    return true
+                }
+                // Out of the app, but not with the video.
+                if (inMini) return moveTaskToBack(true)
+                return super.onKeyDown(keyCode, event)
+            }
+            if (queue.size > 0 && isOnVideoPage()) {
+                // Going back would leave the player, and with it what's waiting.
+                minimize()
+                return true
+            }
+            if (browsePage != null && webView.copyBackForwardList().currentIndex <= historyBeforeBrowsing) {
+                closeVideo()
+                return true
+            }
             if (webView.canGoBack()) {
                 webView.goBack()
                 return true
@@ -1135,6 +1440,7 @@ class MainActivity : AppCompatActivity() {
         stopPlaybackService()
         PlaybackControl.send = null
         channelPage?.close(animate = false)
+        browsePage?.destroy()
         (webView.parent as? ViewGroup)?.removeView(webView)
         webView.destroy()
         super.onDestroy()

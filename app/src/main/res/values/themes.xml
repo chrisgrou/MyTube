@@ -91,6 +91,13 @@
         <item name="android:scaleType">center</item>
     </style>
 
+    <style name="Widget.MyTube.MiniButton" parent="">
+        <item name="android:layout_width">44dp</item>
+        <item name="android:layout_height">match_parent</item>
+        <item name="android:background">?attr/selectableItemBackgroundBorderless</item>
+        <item name="android:scaleType">center</item>
+    </style>
+
     <style name="TextAppearance.MyTube.ScreenTitle" parent="TextAppearance.MaterialComponents.Headline4">
         <item name="android:textSize">32sp</item>
         <item name="android:textStyle">bold</item>

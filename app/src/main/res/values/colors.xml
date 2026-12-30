@@ -13,4 +13,6 @@
     <color name="ripple_dark">#33000000</color>
     <!-- YouTube's own dark background. -->
     <color name="page_dark">#FF0F0F0F</color>
+    <!-- Readable on both of YouTube's backgrounds. -->
+    <color name="mini_secondary">#FF8A8A90</color>
 </resources>

@@ -6,6 +6,20 @@
     android:layout_height="match_parent"
     android:background="@color/black">
 
+    <!-- Behind the page with the player, for the mini player: see BrowsePage.kt. -->
+    <FrameLayout
+        android:id="@+id/browseContainer"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:visibility="invisible" />
+
+    <include layout="@layout/view_mini_player" />
+
+    <com.chrisgrou.mytube.PlayerFrame
+        android:id="@+id/playerFrame"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent">
+
     <androidx.swiperefreshlayout.widget.SwipeRefreshLayout
         android:id="@+id/swipeRefresh"
         android:layout_width="match_parent"
@@ -17,6 +31,8 @@
             android:layout_height="match_parent" />
 
     </androidx.swiperefreshlayout.widget.SwipeRefreshLayout>
+
+    </com.chrisgrou.mytube.PlayerFrame>
 
     <ProgressBar
         android:id="@+id/progressBar"
