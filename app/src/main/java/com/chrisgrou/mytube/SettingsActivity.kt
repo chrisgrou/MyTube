@@ -101,7 +101,7 @@ class SettingsActivity : AppCompatActivity() {
     // TEMPORARY: the user has no way to pull Logcat off their device, so this
     // puts DebugLog's lines on the clipboard to paste back into chat.
     private fun copyDebugLogToClipboard() {
-        val log = DebugLog.getAll()
+        val log = DebugLog.getAll().let { if (it.isEmpty()) it else "Build ${BuildConfig.VERSION_CODE}\n$it" }
         if (log.isBlank()) {
             Toast.makeText(this, R.string.debug_log_empty, Toast.LENGTH_SHORT).show()
             return

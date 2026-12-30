@@ -1278,3 +1278,10 @@ seek στο κέντρο (το κάλυπτε το δάχτυλο). Τώρα έ�
 - Όρθιο ως 30° για 150ms → `leaveFullscreenIfActive`, δηλαδή `holdUpright` (74). Όχι όταν μπήκε με το κουμπί (`fullscreenFollowsRotation`).
 - Μετά το `holdUpright`, το `backToSensor` γυρίζει αμέσως. Αλλού αποφασίζει το Android όπως πριν.
 - Log: `phone turned sideways` / `phone turned upright`.
+
+### 76. Γωνία από τη βαρύτητα (v1.32.5)
+- «Άργησε πολύ να βγει», χωρίς γραμμή `phone turned upright` στο log. Δεν ξέρουμε αν ήταν το build 101. Ο `OrientationEventListener` απαντά «άγνωστο» με κλίση
+  πάνω από ~63° προς τα πίσω, οπότε αντικαταστάθηκε από το `PhoneAngle` (αισθητήρας βαρύτητας, αλλιώς επιταχυνσιόμετρο): όρθιο ως ~78°, πλάι ως ~69°.
+- Ένας αισθητήρας για όλα: `onPhoneMoved` (75) και `onPhoneTurned` (74, όσο `isHeldUpright`).
+- Έξοδος: ως 40° από όρθιο, για 80ms. Είσοδος όπως πριν (30°, 150ms).
+- Log: `Build N` στην αρχή, `phone turned upright in Nms` (από τότε που έφυγε από το πλάι), `turned upright by Android`.

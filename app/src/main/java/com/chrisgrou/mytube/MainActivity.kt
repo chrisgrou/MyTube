@@ -18,7 +18,6 @@ import android.provider.Settings
 import android.view.InputDevice
 import android.view.KeyEvent
 import android.view.MotionEvent
-import android.view.OrientationEventListener
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
@@ -1180,18 +1179,14 @@ class MainActivity : AppCompatActivity() {
         turnedByUs = false
         showRotationCover()
         requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
-        // A new one each time, as it only reports what's different from the last time,
-        // and first of all from lying flat. So silence means that.
-        phoneTurned = object : OrientationEventListener(this) {
-            override fun onOrientationChanged(degrees: Int) = onPhoneTurned(degrees)
-        }.apply { enable() }
+        isHeldUpright = true
+        // In case there's no sensor to say so.
         handler.postDelayed(noLongerSideways, FIRST_REPORT_MS)
         DebugLog.add("MyTube[rotate] held upright")
     }
 
     private fun stopHoldingUpright() {
-        phoneTurned?.disable()
-        phoneTurned = null
+        isHeldUpright = false
         wasNotSideways = false
         phoneIs = null
         handler.removeCallbacks(noLongerSideways)
@@ -1204,22 +1199,26 @@ class MainActivity : AppCompatActivity() {
      * time. Only for a video, into and out of fullscreen; everything else is Android's.
      */
     private fun followPhone() {
-        // A new one each time, to be told where the phone is now.
-        phoneFollower?.disable()
         followedTo = null
-        phoneFollower = object : OrientationEventListener(this) {
-            override fun onOrientationChanged(degrees: Int) = onPhoneMoved(degrees)
-        }.apply { enable() }
+        phoneAngle.start()
+        isFollowing = true
     }
 
     private fun stopFollowingPhone() {
-        phoneFollower?.disable()
-        phoneFollower = null
+        phoneAngle.stop()
+        isFollowing = false
         handler.removeCallbacks(turnSideways)
         handler.removeCallbacks(turnUpright)
     }
 
-    private var phoneFollower: OrientationEventListener? = null
+    private val phoneAngle by lazy {
+        PhoneAngle(this) { degrees ->
+            onPhoneMoved(degrees)
+            onPhoneTurned(degrees)
+        }
+    }
+    private var isFollowing = false
+    private var leftSidewaysAt = 0L
     private var followedTo: Int? = null
     /** Sideways because of [turnSideways], so Android won't be turning it back. */
     private var turnedByUs = false
@@ -1228,20 +1227,23 @@ class MainActivity : AppCompatActivity() {
         val to = when {
             degrees < 0 -> Configuration.ORIENTATION_UNDEFINED
             abs(degrees % 180 - 90) <= SIDEWAYS_DEGREES -> Configuration.ORIENTATION_LANDSCAPE
-            degrees <= UPRIGHT_DEGREES || degrees >= 360 - UPRIGHT_DEGREES -> Configuration.ORIENTATION_PORTRAIT
+            isUpright(degrees) -> Configuration.ORIENTATION_PORTRAIT
             else -> Configuration.ORIENTATION_UNDEFINED
         }
         if (to == followedTo) return
+        if (followedTo == Configuration.ORIENTATION_LANDSCAPE) leftSidewaysAt = SystemClock.uptimeMillis()
         followedTo = to
         handler.removeCallbacks(turnSideways)
         handler.removeCallbacks(turnUpright)
         when (to) {
             Configuration.ORIENTATION_LANDSCAPE -> handler.postDelayed(turnSideways, FOLLOW_MS)
-            Configuration.ORIENTATION_PORTRAIT -> handler.postDelayed(turnUpright, FOLLOW_MS)
+            Configuration.ORIENTATION_PORTRAIT -> handler.postDelayed(turnUpright, FOLLOW_UPRIGHT_MS)
         }
     }
 
-    private fun canTurnSideways() = phoneFollower != null && phoneTurned == null && !isLandscape() &&
+    private fun isUpright(degrees: Int) = degrees in 0..UPRIGHT_DEGREES || degrees >= 360 - UPRIGHT_DEGREES
+
+    private fun canTurnSideways() = isFollowing && !isHeldUpright && !isLandscape() &&
         !isInMultiWindowMode && canMinimize() &&
         // Turned off by the user, for all apps.
         Settings.System.getInt(contentResolver, Settings.System.ACCELEROMETER_ROTATION, 1) == 1
@@ -1261,7 +1263,7 @@ class MainActivity : AppCompatActivity() {
     private val turnUpright = Runnable {
         val follows = if (customView != null) fullscreenFollowsRotation else turnedByUs
         if (!isLandscape() || !follows || isInMultiWindowMode) return@Runnable
-        DebugLog.add("MyTube[rotate] phone turned upright")
+        DebugLog.add("MyTube[rotate] phone turned upright in ${SystemClock.uptimeMillis() - leftSidewaysAt}ms")
         // Leaving it is what turns the page.
         if (!leaveFullscreenIfActive()) holdUpright()
     }
@@ -1269,7 +1271,7 @@ class MainActivity : AppCompatActivity() {
     private enum class Held { SIDEWAYS, NOT_SIDEWAYS, BETWEEN }
 
     /** Only while the page is held upright. */
-    private var phoneTurned: OrientationEventListener? = null
+    private var isHeldUpright = false
     private var phoneIs: Held? = null
     private var wasNotSideways = false
     private val noLongerSideways = Runnable {
@@ -1289,7 +1291,7 @@ class MainActivity : AppCompatActivity() {
      * angle or lying down.
      */
     private fun onPhoneTurned(degrees: Int) {
-        if (phoneTurned == null) return
+        if (!isHeldUpright) return
         val fromSideways = if (degrees < 0) 90 else abs(degrees % 180 - 90)
         val now = when {
             fromSideways <= SIDEWAYS_DEGREES -> Held.SIDEWAYS
@@ -1347,8 +1349,9 @@ class MainActivity : AppCompatActivity() {
         private const val SIDEWAYS_DEGREES = 30
         private const val NOT_SIDEWAYS_DEGREES = 40
         private const val HELD_MS = 200L
-        private const val UPRIGHT_DEGREES = 30
+        private const val UPRIGHT_DEGREES = 40
         private const val FOLLOW_MS = 150L
+        private const val FOLLOW_UPRIGHT_MS = 80L
         private const val FIRST_REPORT_MS = 1_000L
 
         // Hosts (and their subdomains) that stay inside the WebView — the
@@ -1462,13 +1465,11 @@ class MainActivity : AppCompatActivity() {
 
     override fun onPause() {
         super.onPause()
-        phoneTurned?.disable()
         stopFollowingPhone()
     }
 
     override fun onResume() {
         super.onResume()
-        phoneTurned?.enable()
         followPhone()
         adBlockEnabled = Prefs(this).blockAds
         // Picks up a filter toggle change made in Settings without a full reload.
@@ -1502,7 +1503,10 @@ class MainActivity : AppCompatActivity() {
             return
         }
         if (customView != null) {
-            if (!isLandscape() && fullscreenFollowsRotation) leaveFullscreenIfActive()
+            if (!isLandscape() && fullscreenFollowsRotation) {
+                DebugLog.add("MyTube[rotate] turned upright by Android")
+                leaveFullscreenIfActive()
+            }
             return
         }
         if (isLandscape()) {
