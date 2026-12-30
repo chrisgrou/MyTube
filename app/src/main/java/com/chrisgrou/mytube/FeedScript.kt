@@ -557,6 +557,15 @@ object FeedScript {
     ].join('\n');
   })();
 
+  // YouTube lights up a video's card as soon as it's touched, with a background and an
+  // outline, and puts it out when that turns out to be the start of a scroll: so they
+  // flicker all the time. Only the looks go, as the element also handles presses; the
+  // buttons on a card keep theirs.
+  var CARD_PRESS_CSS =
+    ':is([class*="LockupViewModel"], ytm-media-item, ytm-video-with-context-renderer, ytm-rich-item-renderer) ' +
+    'yt-touch-feedback-shape:not([class*="ButtonShape"] *, button *) > ' +
+    ':is(.ytSpecTouchFeedbackShapeFill, .ytSpecTouchFeedbackShapeStroke) { visibility: hidden !important; }';
+
   // '' without a TV, 'paired' or 'connected'.
   var castState = '';
   try { castState = window.MyTubeNative.getCastState() || ''; } catch (e) {}
@@ -1033,7 +1042,7 @@ object FeedScript {
     if (!document.getElementById('mytube-page-style')) {
       var style = document.createElement('style');
       style.id = 'mytube-page-style';
-      style.textContent = HOME_CSS + WATCH_CSS + COMMENTS_CSS + REPLY_CSS + HIDE_CSS + '\n' + CAST_CSS;
+      style.textContent = HOME_CSS + WATCH_CSS + COMMENTS_CSS + REPLY_CSS + HIDE_CSS + '\n' + CAST_CSS + '\n' + CARD_PRESS_CSS;
       (document.head || document.documentElement).appendChild(style);
     }
   }
