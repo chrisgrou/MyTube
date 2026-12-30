@@ -114,10 +114,16 @@ class WebAppInterface(
         mainHandler.post { mini?.minimize() }
     }
 
-    /** From the page behind the player's: in the mini player, or else in full. */
+    /** A finger on the video has started to move down. */
     @JavascriptInterface
-    fun openVideo(url: String, inMini: Boolean) {
-        mainHandler.post { mini?.openVideo(url, inMini) }
+    fun startPull() {
+        mainHandler.post { mini?.startPull() }
+    }
+
+    /** From the page behind the player's. */
+    @JavascriptInterface
+    fun openVideo(url: String) {
+        mainHandler.post { mini?.openVideo(url) }
     }
 
     @JavascriptInterface
@@ -203,7 +209,8 @@ interface MiniPlayerBridge {
     fun state(): String
     fun queuedIds(): String
     fun minimize()
-    fun openVideo(url: String, inMini: Boolean)
+    fun startPull()
+    fun openVideo(url: String)
     fun toggleQueued(url: String, title: String, channel: String)
     fun playNextInQueue()
     fun setBottom(partOfWidth: Float)

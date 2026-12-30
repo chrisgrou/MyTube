@@ -1,6 +1,7 @@
 package com.chrisgrou.mytube
 
 import android.animation.ValueAnimator
+import android.annotation.SuppressLint
 import android.content.Context
 import android.content.res.ColorStateList
 import android.graphics.Rect
@@ -8,6 +9,7 @@ import android.graphics.RectF
 import android.os.SystemClock
 import android.util.AttributeSet
 import android.view.MotionEvent
+import android.view.VelocityTracker
 import android.view.View
 import android.view.animation.DecelerateInterpolator
 import android.widget.FrameLayout
@@ -17,6 +19,7 @@ import android.widget.TextView
 import androidx.core.animation.doOnEnd
 import androidx.core.view.isInvisible
 import androidx.core.view.isVisible
+import kotlin.math.abs
 import kotlin.math.min
 
 /** Holds the page with the player. In the mini player it's only looked at. */
@@ -25,8 +28,57 @@ class PlayerFrame(context: Context, attrs: AttributeSet?) : FrameLayout(context,
     /** They go to what's behind it: the bar, and around it the page being browsed. */
     var ignoresTouches = false
 
-    override fun dispatchTouchEvent(event: MotionEvent): Boolean =
-        !ignoresTouches && super.dispatchTouchEvent(event)
+    /** How far down the finger has gone, in pixels, since [startPull]. */
+    var onPull: (down: Float) -> Unit = {}
+    /** [speed] in pixels per second, downwards. */
+    var onPullEnd: (down: Float, speed: Float) -> Unit = { _, _ -> }
+
+    private var touching = false
+    private var pulling = false
+    private var pulledFrom = 0f
+    private var lastY = 0f
+    private var speed: VelocityTracker? = null
+
+    /** Takes the finger over from the page; false if it's no longer there. */
+    fun startPull(): Boolean {
+        if (!touching || ignoresTouches) return false
+        pulling = true
+        pulledFrom = lastY
+        val now = SystemClock.uptimeMillis()
+        val cancel = MotionEvent.obtain(now, now, MotionEvent.ACTION_CANCEL, 0f, 0f, 0)
+        super.dispatchTouchEvent(cancel)
+        cancel.recycle()
+        return true
+    }
+
+    override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+        if (ignoresTouches && !pulling) return false
+        // On the screen, not in this view, which moves along with the finger.
+        lastY = event.rawY
+        val onScreen = MotionEvent.obtain(event).apply { setLocation(event.rawX, event.rawY) }
+        val ends = event.actionMasked == MotionEvent.ACTION_UP || event.actionMasked == MotionEvent.ACTION_CANCEL
+        if (event.actionMasked == MotionEvent.ACTION_DOWN) {
+            touching = true
+            pulling = false
+            speed?.recycle()
+            speed = VelocityTracker.obtain()
+        }
+        speed?.addMovement(onScreen)
+        onScreen.recycle()
+        if (ends) touching = false
+        if (!pulling) return super.dispatchTouchEvent(event)
+        if (ends) {
+            pulling = false
+            val tracker = speed
+            tracker?.computeCurrentVelocity(1000)
+            // Cancelled by the system: back to where it was.
+            if (event.actionMasked == MotionEvent.ACTION_CANCEL) onPullEnd(0f, 0f)
+            else onPullEnd(lastY - pulledFrom, tracker?.yVelocity ?: 0f)
+        } else {
+            onPull(lastY - pulledFrom)
+        }
+        return true
+    }
 }
 
 /**
@@ -41,9 +93,9 @@ class MiniPlayer(
     private val bar: View,
     private val frame: PlayerFrame,
     control: (command: String) -> Unit,
-    onOpen: () -> Unit,
+    private val onOpen: () -> Unit,
     onQueue: () -> Unit,
-    onClose: () -> Unit,
+    private val onClose: () -> Unit,
 ) {
 
     private val slot = bar.findViewById<View>(R.id.miniVideo)
@@ -78,6 +130,7 @@ class MiniPlayer(
 
     init {
         bar.setOnClickListener { onOpen() }
+        bar.setOnTouchListener(::onBarTouch)
         playPause.setOnClickListener { control(if (info.playing) PlaybackCommand.PAUSE else PlaybackCommand.PLAY) }
         next.setOnClickListener { control(PlaybackCommand.NEXT) }
         queue.setOnClickListener { onQueue() }
@@ -123,6 +176,36 @@ class MiniPlayer(
         this.covered = covered
         place()
     }
+
+    private var barTouchedAt = 0f
+
+    /** Up opens it and down closes it. */
+    @SuppressLint("ClickableViewAccessibility")
+    private fun onBarTouch(view: View, event: MotionEvent): Boolean {
+        if (event.actionMasked == MotionEvent.ACTION_DOWN) barTouchedAt = event.rawY
+        if (event.actionMasked != MotionEvent.ACTION_UP) return false
+        val moved = (event.rawY - barTouchedAt) / view.resources.displayMetrics.density
+        if (abs(moved) < SWIPE_DP) return false
+        view.isPressed = false
+        if (moved < 0) onOpen() else onClose()
+        return true
+    }
+
+    /** The video goes along with a finger that has moved [down] this many pixels. */
+    fun pull(down: Float) {
+        animator?.cancel()
+        bar.isVisible = true
+        minimized = (down / pullLength()).coerceIn(0f, 1f)
+        place()
+    }
+
+    /** Whether a finger that lets go now leaves it in the bar. */
+    fun pullsThrough(down: Float, speed: Float): Boolean {
+        val density = bar.resources.displayMetrics.density
+        return speed > FLING_DP * density || speed > -FLING_DP * density && down > pullLength() * PULL_ENOUGH
+    }
+
+    private fun pullLength() = (frame.height - bottom - slot.height - video.top).coerceAtLeast(1f)
 
     /** From the page in full to the bar. */
     fun minimize() {
@@ -191,7 +274,7 @@ class MiniPlayer(
         frame.alpha = if (covered && minimized == 1f) 0f else 1f
         frame.pivotX = 0f
         frame.pivotY = 0f
-        if (minimized == 0f || video.isEmpty || slot.width == 0) {
+        if (minimized == 0f || video.isEmpty || slot.width == 0 || bar.width == 0) {
             frame.clipBounds = null
             frame.scaleX = 1f
             frame.scaleY = 1f
@@ -220,5 +303,8 @@ class MiniPlayer(
     private companion object {
         const val MOVE_MS = 220L
         const val PROGRESS_MS = 500L
+        const val SWIPE_DP = 24
+        const val FLING_DP = 500
+        const val PULL_ENOUGH = 0.25f
     }
 }
