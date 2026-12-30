@@ -1234,6 +1234,12 @@ seek στο κέντρο (το κάλυπτε το δάχτυλο). Τώρα έ�
   (`/watch`) μικραίνουν όπως πάντα.
 - `startsNothing`: αν δεν έπαιζε τίποτα με ήχο στο `onStop`, ό,τι ξεκινήσει η σελίδα παύεται, εκτός αν το ζητήσει ο χρήστης από την ειδοποίηση.
 
-### 71. GIF στα σχόλια (διερεύνηση)
+### 71. GIF στα σχόλια (v1.32.0)
 Το «GIFs are not supported on this device» είναι του YouTube: στο m.youtube.com το `commentImageAttachmentViewModel` έρχεται χωρίς `image`, μόνο με
-`externalImageId` και `unsupportedText`. Η σελίδα ξέρει να δείξει το `image.sources[0].url`, αν υπάρχει. Εκκρεμεί: αν το δίνει ο client WEB.
+`externalImageId` και `unsupportedText`. Ο client `WEB` παίρνει για το ίδιο `continuation` και το `image` (animated webp στο `i.ytimg.com/c_exp`, με υπογραφή,
+άρα δεν φτιάχνεται από το id), και η σελίδα ξέρει να το δείξει.
+- `addGifs`/`fillGifs` (FeedScript): μόνο όταν μια απάντηση έχει GIF χωρίς εικόνα, δεύτερο αίτημα `next` ως `WEB` με το ίδιο token, χωρίς cookies και χωρίς
+  το `user` του context, και συμπλήρωση πριν διαβάσει η σελίδα τη δική της απάντηση. Μέχρι 3 s· αλλιώς μένει το κείμενο του YouTube.
+- Η απάντηση δεν λέει σε ποιο token ανήκει: κρατιούνται τα 4 τελευταία (`keepContinuation`, από το `JSON.stringify`) και η αντιστοίχιση γίνεται με `externalImageId`.
+- Η σελίδα διαβάζει τα σχόλια με `Response.text()` και μετά `JSON.parse`, όχι με `json()`. Καλύπτονται και τα δύο.
+- Εκκρεμεί: επιβεβαίωση στην πραγματική σελίδα (εδώ κοβόταν η σύνδεση). Μέχρι τότε ανέβηκε με `[skip ci]`, δηλαδή χωρίς έκδοση· το επόμενο κανονικό push το βγάζει.

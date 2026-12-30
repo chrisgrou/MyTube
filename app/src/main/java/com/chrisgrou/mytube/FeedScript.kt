@@ -221,8 +221,78 @@ object FeedScript {
   if (window.Response && Response.prototype && Response.prototype.json) {
     var origJson = Response.prototype.json;
     Response.prototype.json = function() {
-      return origJson.apply(this, arguments).then(handleResponse);
+      return origJson.apply(this, arguments).then(handleResponse).then(addGifs);
     };
+    // How the page reads its comments: as text, parsed later.
+    var origText = Response.prototype.text;
+    Response.prototype.text = function() {
+      return origText.apply(this, arguments).then(function(text) {
+        if (!continuations.length || text.indexOf('"commentImageAttachmentViewModel":{') < 0) return text;
+        var response;
+        try { response = origParse(text); } catch (e) { return text; }
+        return Promise.resolve(addGifs(response)).then(function() { return origStringify(response); });
+      });
+    };
+  }
+
+  // GIFs in comments. The mobile site is told only that there is one ("GIFs are not
+  // supported on this device"), though it can show it when it's given the address. The
+  // desktop site is given it, so the same comments are asked for as that would, and the
+  // address is filled in before the page reads its own answer. Asked for signed out:
+  // comments are public. If that fails or takes long, the page's text stays.
+  var GIFS_WAIT_MS = 3000;
+  // The last requests for more of a list, newest first: an answer doesn't say which it's for.
+  var continuations = [];
+
+  function keepContinuation(body) {
+    if (typeof body.continuation !== 'string' || !body.context || !body.context.client) return;
+    if (continuations[0] && continuations[0].token === body.continuation) return;
+    continuations.unshift({ token: body.continuation, client: body.context.client });
+    continuations.length = Math.min(continuations.length, 4);
+  }
+
+  function findGifs(obj, found) {
+    if (!obj || typeof obj !== 'object') return found;
+    if (obj.commentImageAttachmentViewModel) found.push(obj.commentImageAttachmentViewModel);
+    for (var key in obj) findGifs(obj[key], found);
+    return found;
+  }
+
+  function addGifs(response) {
+    if (!continuations.length || !response || !(response.onResponseReceivedEndpoints || response.onResponseReceivedActions)) {
+      return response;
+    }
+    var missing;
+    try {
+      missing = findGifs(response, []).filter(function(gif) { return !gif.image && gif.externalImageId; });
+    } catch (e) { return response; }
+    if (!missing.length) return response;
+    var filled = fillGifs(missing, continuations.slice()).catch(function() {});
+    var late = new Promise(function(resolve) { setTimeout(resolve, GIFS_WAIT_MS); });
+    return Promise.race([filled, late]).then(function() { return response; });
+  }
+
+  function fillGifs(missing, requests) {
+    var request = requests.shift();
+    if (!request || !missing.length) return Promise.resolve();
+    var client = Object.assign({}, request.client, { clientName: 'WEB' });
+    return fetch('/youtubei/v1/next?prettyPrint=false', {
+      method: 'POST',
+      credentials: 'omit',
+      headers: { 'Content-Type': 'application/json' },
+      body: origStringify({ context: { client: client }, continuation: request.token })
+    }).then(function(answer) {
+      return answer.ok ? origJson.call(answer) : null;
+    }).then(function(answer) {
+      var gifs = {};
+      findGifs(answer, []).forEach(function(gif) { if (gif.image) gifs[gif.externalImageId] = gif; });
+      return fillGifs(missing.filter(function(gif) {
+        var full = gifs[gif.externalImageId];
+        if (!full) return true;
+        ['image', 'width', 'height', 'aspectRatio', 'unavailableText'].forEach(function(key) { gif[key] = full[key]; });
+        return false;
+      }), requests);
+    });
   }
 
   // The very first player response is assigned as a plain object literal by an
@@ -293,6 +363,7 @@ object FeedScript {
   var origStringify = JSON.stringify;
   JSON.stringify = function(value) {
     var args = arguments;
+    if (value && value.continuation) keepContinuation(value);
     if (fastStartEnabled && adBlockEnabled && value && typeof value === 'object') {
       try {
         args = Array.prototype.slice.call(arguments);
