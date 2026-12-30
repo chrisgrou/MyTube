@@ -8,7 +8,6 @@ import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.FrameLayout
-import androidx.swiperefreshlayout.widget.SwipeRefreshLayout
 
 /**
  * YouTube without a player, behind the page that has one, for looking around while a
@@ -20,7 +19,7 @@ import androidx.swiperefreshlayout.widget.SwipeRefreshLayout
 class BrowsePage(
     container: FrameLayout,
     background: Int,
-    bridge: (SwipeRefreshLayout) -> WebAppInterface,
+    bridge: (PullToRefreshLayout) -> WebAppInterface,
     private val isAdBlockEnabled: () -> Boolean,
     private val onProgress: (Int) -> Unit,
     private val openOutside: (url: String) -> Boolean,
@@ -28,7 +27,7 @@ class BrowsePage(
     private val onVideo: (url: String) -> Unit,
 ) {
 
-    private val swipeRefresh = SwipeRefreshLayout(container.context)
+    private val swipeRefresh = PullToRefreshLayout(container.context)
     val webView = WebView(container.context)
 
     init {

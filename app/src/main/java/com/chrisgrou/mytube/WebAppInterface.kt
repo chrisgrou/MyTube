@@ -31,6 +31,7 @@ class WebAppInterface(
     private val onOpenCast: () -> Unit,
     private val onChapters: (List<Chapter>) -> Unit = {},
     private val onControlsShown: (Boolean) -> Unit = {},
+    private val onChannelPicture: (url: String) -> Unit = {},
     /** Null for a page that has nothing to do with the mini player. */
     private val mini: MiniPlayerBridge? = null,
 ) {
@@ -118,10 +119,13 @@ class WebAppInterface(
         mainHandler.post { mini?.minimize() }
     }
 
-    /** A finger on the video has started to move down. */
+    /**
+     * Where a finger can pull the video down: left, top, width and height, as parts of the
+     * page's width, or an empty list.
+     */
     @JavascriptInterface
-    fun startPull() {
-        mainHandler.post { mini?.startPull() }
+    fun setPullBox(json: String) {
+        mainHandler.post { mini?.setPullBox(json) }
     }
 
     /** From the page behind the player's. */
@@ -197,6 +201,12 @@ class WebAppInterface(
         mainHandler.post { onChapters(chapters) }
     }
 
+    /** Of the channel of the video on the page; empty for none. */
+    @JavascriptInterface
+    fun setChannelPicture(url: String) {
+        mainHandler.post { onChannelPicture(url) }
+    }
+
     /** YouTube's buttons on the video, which hide by themselves. */
     @JavascriptInterface
     fun setControlsShown(shown: Boolean) {
@@ -231,7 +241,7 @@ interface MiniPlayerBridge {
     fun state(): String
     fun queuedIds(): String
     fun minimize()
-    fun startPull()
+    fun setPullBox(json: String)
     fun openVideo(url: String)
     fun toggleQueued(url: String, title: String, channel: String)
     fun playNextInQueue()

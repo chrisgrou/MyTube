@@ -10,6 +10,7 @@ import android.os.SystemClock
 import android.util.AttributeSet
 import android.view.MotionEvent
 import android.view.VelocityTracker
+import android.view.ViewConfiguration
 import android.view.View
 import android.view.animation.DecelerateInterpolator
 import android.widget.FrameLayout
@@ -28,56 +29,86 @@ class PlayerFrame(context: Context, attrs: AttributeSet?) : FrameLayout(context,
     /** They go to what's behind it: the bar, and around it the page being browsed. */
     var ignoresTouches = false
 
-    /** How far down the finger has gone, in pixels, since [startPull]. */
+    /**
+     * Where the video can be pulled down by, in this view, or null. Decided here and not in
+     * the page, which with a video on may answer only once the finger is far away.
+     */
+    var pullBox: RectF? = null
+    /** False if it can't be pulled now. */
+    var onPullStart: () -> Boolean = { false }
+    /** How far down the finger has gone, in pixels, since then. */
     var onPull: (down: Float) -> Unit = {}
     /** [speed] in pixels per second, downwards. */
     var onPullEnd: (down: Float, speed: Float) -> Unit = { _, _ -> }
 
-    private var touching = false
-    private var pulling = false
-    private var pulledFrom = 0f
-    private var lastY = 0f
-    private var speed: VelocityTracker? = null
+    /** Whether the finger came down on the video: then it isn't for pull to refresh. */
+    var touchedVideo = false
+        private set
 
-    /** Takes the finger over from the page; false if it's no longer there. */
-    fun startPull(): Boolean {
-        if (!touching || ignoresTouches) return false
-        pulling = true
-        pulledFrom = lastY
-        val now = SystemClock.uptimeMillis()
-        val cancel = MotionEvent.obtain(now, now, MotionEvent.ACTION_CANCEL, 0f, 0f, 0)
-        super.dispatchTouchEvent(cancel)
-        cancel.recycle()
-        return true
-    }
+    private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop
+    /** The finger may still turn out to be pulling. */
+    private var mayPull = false
+    private var pulling = false
+    private var downX = 0f
+    private var downY = 0f
+    private var pulledFrom = 0f
+    private var speed: VelocityTracker? = null
 
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {
         if (ignoresTouches && !pulling) return false
         // On the screen, not in this view, which moves along with the finger.
-        lastY = event.rawY
+        val y = event.rawY
         val onScreen = MotionEvent.obtain(event).apply { setLocation(event.rawX, event.rawY) }
-        val ends = event.actionMasked == MotionEvent.ACTION_UP || event.actionMasked == MotionEvent.ACTION_CANCEL
-        if (event.actionMasked == MotionEvent.ACTION_DOWN) {
-            touching = true
-            pulling = false
-            speed?.recycle()
-            speed = VelocityTracker.obtain()
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                touchedVideo = pullBox?.contains(event.x, event.y) == true
+                mayPull = touchedVideo
+                pulling = false
+                downX = event.rawX
+                downY = y
+                speed?.recycle()
+                speed = VelocityTracker.obtain()
+            }
+            MotionEvent.ACTION_POINTER_DOWN -> mayPull = false
+            MotionEvent.ACTION_MOVE -> if (mayPull && isPull(event)) {
+                pulling = true
+                pulledFrom = y
+                cancelInPage(event)
+            }
         }
         speed?.addMovement(onScreen)
         onScreen.recycle()
-        if (ends) touching = false
         if (!pulling) return super.dispatchTouchEvent(event)
-        if (ends) {
-            pulling = false
-            val tracker = speed
-            tracker?.computeCurrentVelocity(1000)
-            // Cancelled by the system: back to where it was.
-            if (event.actionMasked == MotionEvent.ACTION_CANCEL) onPullEnd(0f, 0f)
-            else onPullEnd(lastY - pulledFrom, tracker?.yVelocity ?: 0f)
-        } else {
-            onPull(lastY - pulledFrom)
+        when (event.actionMasked) {
+            MotionEvent.ACTION_UP -> {
+                pulling = false
+                speed?.computeCurrentVelocity(1000)
+                onPullEnd(y - pulledFrom, speed?.yVelocity ?: 0f)
+            }
+            // By the system: back to where it was.
+            MotionEvent.ACTION_CANCEL -> {
+                pulling = false
+                onPullEnd(0f, 0f)
+            }
+            else -> onPull(y - pulledFrom)
         }
         return true
+    }
+
+    /** The first clear movement decides: only down, and not after a press held for double speed. */
+    private fun isPull(event: MotionEvent): Boolean {
+        val right = abs(event.rawX - downX)
+        val down = event.rawY - downY
+        if (right <= touchSlop && abs(down) <= touchSlop) return false
+        mayPull = false
+        val held = event.eventTime - event.downTime > ViewConfiguration.getLongPressTimeout()
+        return down > right && !held && onPullStart()
+    }
+
+    private fun cancelInPage(event: MotionEvent) {
+        val cancel = MotionEvent.obtain(event).apply { action = MotionEvent.ACTION_CANCEL }
+        super.dispatchTouchEvent(cancel)
+        cancel.recycle()
     }
 }
 
@@ -164,10 +195,17 @@ class MiniPlayer(
 
     /** [box] is where the player is: left, top, width and height, as parts of the page's width. */
     fun setVideo(box: List<Float>) {
-        val width = frame.width.toFloat()
-        val (left, top, w, h) = box.map { it * width }
-        video = RectF(left, top, left + w, top + h)
+        video = inFrame(box)
         place()
+    }
+
+    fun setPullBox(box: List<Float>?) {
+        frame.pullBox = box?.let(::inFrame)
+    }
+
+    private fun inFrame(box: List<Float>): RectF {
+        val (left, top, width, height) = box.map { it * frame.width }
+        return RectF(left, top, left + width, top + height)
     }
 
     /** [above] is what's free under the bar, in pixels; [covered] when there's no place for it now. */

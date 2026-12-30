@@ -137,10 +137,13 @@ object FeedScript {
   // videoId -> its chapters, for the column in fullscreen. They come with what's around the
   // video rather than with the video itself, and maybe before the page goes to it.
   var chapters = {};
+  // videoId -> the address of its channel's picture, from the same place.
+  var channelPictures = {};
   function keepChapters(next) {
     if (!next || !next.playerOverlays) return;
     try {
       var id = next.currentVideoEndpoint.watchEndpoint.videoId;
+      keepChannelPicture(id, next);
       var found = [];
       var bar = next.playerOverlays.playerOverlayRenderer.decoratedPlayerBarRenderer;
       var map = bar && bar.decoratedPlayerBarRenderer.playerBar.multiMarkersPlayerBarRenderer.markersMap || [];
@@ -152,6 +155,18 @@ object FeedScript {
         });
       }
       chapters[id] = JSON.stringify(found);
+    } catch (e) {}
+  }
+
+  function keepChannelPicture(id, next) {
+    try {
+      var section = next.contents.singleColumnWatchNextResults.results.results.contents.filter(function(part) {
+        return part.slimVideoMetadataSectionRenderer;
+      })[0];
+      // Wherever it is in there, which YouTube changes: the only pictures from this host
+      // are of channels, and the first is of the video's.
+      var found = /"(?:https:)?(\/\/yt3\.(?:ggpht|googleusercontent)\.com\/[^"]+)"/.exec(JSON.stringify(section));
+      if (found) channelPictures[id] = 'https:' + found[1].replace(/=s\d+-/, '=s176-');
     } catch (e) {}
   }
 
@@ -635,9 +650,7 @@ object FeedScript {
       'html[' + MINI_ATTRIBUTE + '="browse-mini"] ytm-app { padding-bottom: 64px; }',
       // Too small for these. The buttons in them can still be pressed by a script.
       'html[' + MINI_ATTRIBUTE + '="mini"] #player-control-container { visibility: hidden !important; }',
-      'html[' + MINI_ATTRIBUTE + '="mini"] #player-control-container * { visibility: hidden !important; }',
-      // Down on the video is for the mini player, so those moves come to us.
-      '@media (orientation: portrait) { ' + watch + '#player-container-id { touch-action: pan-x pan-up; } }'
+      'html[' + MINI_ATTRIBUTE + '="mini"] #player-control-container * { visibility: hidden !important; }'
     ].join('\n');
   })();
 
@@ -1129,6 +1142,7 @@ object FeedScript {
     try { applyFilter(); } catch (e) { console.error('MyTube applyFilter failed', e); }
     try { applyReplies(); } catch (e) { console.error('MyTube applyReplies failed', e); }
     try { reportChapters(); } catch (e) { console.error('MyTube reportChapters failed', e); }
+    try { reportPullBox(); } catch (e) { console.error('MyTube reportPullBox failed', e); }
     try { reportBottom(); } catch (e) { console.error('MyTube mini failed', e); }
     try { applyShortTitles(); } catch (e) { console.error('MyTube applyShortTitles failed', e); }
     try { reportShortPanel(); } catch (e) { console.error('MyTube reportShortPanel failed', e); }
@@ -1171,8 +1185,7 @@ object FeedScript {
         break;
       }
     }
-    var onPlayer = miniState === 'page' && location.pathname === '/watch' && e.target.closest && e.target.closest('#player-container-id');
-    setPullToRefreshAllowed(!nestedScrollable && !onShortsPage() && !onPlayer);
+    setPullToRefreshAllowed(!nestedScrollable && !onShortsPage());
   }, { capture: true, passive: true });
 
   document.addEventListener('touchend', function() {
@@ -1451,6 +1464,9 @@ object FeedScript {
 
   // What we've drawn, which for the page is only an empty part of the element it's in.
   function onDrawnTouch(e) {
+    // A script's click(), as on the fullscreen button after a rotation, says it's at 0,0:
+    // the corner where the arrow is.
+    if (!e.isTrusted) return;
     var target = e.target;
     if (!target || !target.closest) return;
     var point = e.changedTouches ? e.changedTouches[0] : e;
@@ -1514,30 +1530,25 @@ object FeedScript {
     try { window.MyTubeNative.playNextInQueue(); } catch (err) {}
   }, true);
 
-  // A finger that pulls the video down. From there on native follows it: see PlayerFrame.
-  var PULL_PX = 12;
-  var pull = null;
-  window.addEventListener('touchstart', function(e) {
-    var touch = e.touches[0];
-    pull = e.touches.length === 1 && miniState === 'page' && location.pathname === '/watch' && !document.fullscreenElement &&
-      window.innerHeight > window.innerWidth && e.target.closest && e.target.closest('#player-container-id') &&
-      !e.target.closest('player-bottom-controls, input')
-      ? { x: touch.clientX, y: touch.clientY } : null;
-  }, { capture: true, passive: true });
-  window.addEventListener('touchmove', function(e) {
-    if (!pull) return;
-    var right = Math.abs(e.touches[0].clientX - pull.x);
-    var down = e.touches[0].clientY - pull.y;
-    // Along the progress bar, or up.
-    if (e.touches.length > 1 || right > PULL_PX && right > down || down < -PULL_PX) {
-      pull = null;
-    } else if (down > PULL_PX) {
-      pull = null;
-      try { window.MyTubeNative.startPull(); } catch (err) {}
-    }
-  }, { capture: true, passive: true });
+  // Where a finger can pull the video down, for native, which has to know beforehand: asked
+  // when the finger is already moving, a page busy with a video answers after the pull to
+  // refresh has begun. Not with something open over it.
+  var sentPullBox = '';
+  function reportPullBox() {
+    if (miniState !== 'page' && miniState !== 'mini') return;
+    var free = miniState === 'page' && !document.fullscreenElement && window.innerHeight > window.innerWidth &&
+      !visibleScrim() && !document.querySelector('dialog[open]');
+    var box = JSON.stringify(free && window.__mytubePlayerBox() || []);
+    if (box === sentPullBox) return;
+    sentPullBox = box;
+    try { window.MyTubeNative.setPullBox(box); } catch (e) {}
+  }
+  ['scroll', 'resize', 'fullscreenchange', 'touchend'].forEach(function(type) {
+    window.addEventListener(type, reportPullBox, { capture: true, passive: true });
+  });
 
   var sentChapters = '[]';
+  var sentPicture = '';
   var controls = null;
   var controlsShown = false;
   function reportControls() {
@@ -1556,6 +1567,11 @@ object FeedScript {
     if (json !== sentChapters) {
       sentChapters = json;
       try { window.MyTubeNative.setChapters(json); } catch (e) {}
+    }
+    var picture = id && channelPictures[id] || '';
+    if (picture !== sentPicture) {
+      sentPicture = picture;
+      try { window.MyTubeNative.setChannelPicture(picture); } catch (e) {}
     }
     var now = document.querySelector(CONTROLS);
     if (now !== controls) {

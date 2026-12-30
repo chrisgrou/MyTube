@@ -41,7 +41,6 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.Lifecycle
-import androidx.swiperefreshlayout.widget.SwipeRefreshLayout
 import com.chrisgrou.mytube.cast.Tv
 import com.chrisgrou.mytube.cast.TvCast
 import com.chrisgrou.mytube.cast.TvPairingActivity
@@ -51,6 +50,7 @@ import com.chrisgrou.mytube.ui.FullscreenPanel
 import com.chrisgrou.mytube.ui.showChoiceSheet
 import com.chrisgrou.mytube.ui.showQueueSheet
 import java.util.Locale
+import kotlin.concurrent.thread
 
 const val HOME_URL = "https://m.youtube.com/"
 /** Path of YouTube's own Settings page (confirmed from a captured page snapshot). */
@@ -62,7 +62,7 @@ class MainActivity : AppCompatActivity() {
 
     private lateinit var webView: PlayerWebView
     private lateinit var progressBar: ProgressBar
-    private lateinit var swipeRefresh: SwipeRefreshLayout
+    private lateinit var swipeRefresh: PullToRefreshLayout
     private var customView: View? = null
     private var customViewCallback: WebChromeClient.CustomViewCallback? = null
     private var fullscreenContainer: PlayerGestureLayout? = null
@@ -100,6 +100,8 @@ class MainActivity : AppCompatActivity() {
     /** Of the video on the page. */
     private var chapters = emptyList<Chapter>()
     private var controlsShown = false
+    private var channelPictureUrl = ""
+    private var channelPicture: Bitmap? = null
     /** Only in fullscreen. */
     private var fullscreenPanel: FullscreenPanel? = null
 
@@ -186,6 +188,8 @@ class MainActivity : AppCompatActivity() {
 
         swipeRefresh.setColorSchemeResources(R.color.youtube_red)
         swipeRefresh.setOnRefreshListener { webView.reload() }
+        // Down on the video is for the mini player, and on a Short for the previous one.
+        swipeRefresh.isAllowed = { !findViewById<PlayerFrame>(R.id.playerFrame).touchedVideo && !isOnShort() }
 
         requestNotificationPermissionIfNeeded()
 
@@ -226,6 +230,7 @@ class MainActivity : AppCompatActivity() {
                     chapters = it
                     fullscreenPanel?.setChapters(it)
                 },
+                onChannelPicture = ::loadChannelPicture,
                 onControlsShown = {
                     controlsShown = it
                     fullscreenPanel?.setControlsShown(it)
@@ -244,6 +249,7 @@ class MainActivity : AppCompatActivity() {
 
         browseContainer = findViewById(R.id.browseContainer)
         findViewById<PlayerFrame>(R.id.playerFrame).apply {
+            onPullStart = ::onPullStart
             onPull = { down -> miniPlayer.pull(down) }
             onPullEnd = ::onPullEnd
         }
@@ -427,7 +433,10 @@ class MainActivity : AppCompatActivity() {
         override fun state() = state()
         override fun queuedIds() = queue.ids
         override fun minimize() = this@MainActivity.minimize()
-        override fun startPull() = this@MainActivity.startPull()
+        override fun setPullBox(json: String) {
+            pullBox = parseBox(json)
+            miniPlayer.setPullBox(pullBox)
+        }
         override fun openVideo(url: String) = this@MainActivity.openVideo(url)
         override fun toggleQueued(url: String, title: String, channel: String) {
             val id = VIDEO_ID_IN_URL.find(url)?.groupValues?.get(1) ?: return
@@ -442,6 +451,8 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    /** Where the video is, while it can be pulled down. */
+    private var pullBox: List<Float>? = null
     /** Null until the page behind has said where its tabs are. */
     private var miniBottom: Float? = null
 
@@ -476,11 +487,12 @@ class MainActivity : AppCompatActivity() {
     }
 
     /** The same, with the video following the finger that has just started to pull it down. */
-    private fun startPull() {
-        if (!canMinimize()) return
-        withVideoBox {
-            if (findViewById<PlayerFrame>(R.id.playerFrame).startPull()) prepareBrowsePage()
-        }
+    private fun onPullStart(): Boolean {
+        val box = pullBox
+        if (box == null || !canMinimize()) return false
+        miniPlayer.setVideo(box)
+        prepareBrowsePage()
+        return true
     }
 
     private fun onPullEnd(down: Float, speed: Float) {
@@ -913,6 +925,24 @@ class MainActivity : AppCompatActivity() {
      * rotates to landscape the way the YouTube app does, and vertical swipes on
      * the left/right half control brightness/volume.
      */
+    /** Before it's needed, so that it's there as soon as the video is in fullscreen. */
+    private fun loadChannelPicture(url: String) {
+        channelPictureUrl = url
+        channelPicture = null
+        fullscreenPanel?.setChannelPicture(null)
+        if (url.isEmpty()) return
+        thread {
+            val picture = downloadChannelPicture(url)
+            runOnUiThread {
+                // Another video may have come up in the meantime.
+                if (url == channelPictureUrl) {
+                    channelPicture = picture
+                    fullscreenPanel?.setChannelPicture(picture)
+                }
+            }
+        }
+    }
+
     private fun enterFullscreen(playerView: View) {
         val container = PlayerGestureLayout(this).apply {
             setBackgroundColor(Color.BLACK)
@@ -935,6 +965,7 @@ class MainActivity : AppCompatActivity() {
             controlPage(PlaybackCommand.SEEK_TO, position)
         }.also {
             it.setVideo(pageInfo)
+            it.setChannelPicture(channelPicture)
             it.setChapters(chapters)
             it.setControlsShown(controlsShown)
             container.addView(it, 1)

@@ -7,6 +7,7 @@ import okhttp3.Request
 import java.io.IOException
 
 private val VIDEO_ID = Regex("[\\w-]{11}")
+private val CHANNEL_PICTURE = Regex("https://yt3\\.(ggpht|googleusercontent)\\.com/.+")
 
 /**
  * File and how many times to shrink it: 1280x720, which some videos lack,
@@ -23,6 +24,10 @@ fun downloadThumbnail(videoId: String): Bitmap? {
         download("https://i.ytimg.com/vi/$videoId/$file", scaleDown)
     }
 }
+
+/** Null if [url] isn't one of YouTube's for channels, or there's no network. Blocking. */
+fun downloadChannelPicture(url: String): Bitmap? =
+    if (CHANNEL_PICTURE.matches(url)) download(url, scaleDown = 1) else null
 
 private fun download(url: String, scaleDown: Int): Bitmap? = try {
     httpClient.newCall(Request.Builder().url(url).build()).execute().use { response ->

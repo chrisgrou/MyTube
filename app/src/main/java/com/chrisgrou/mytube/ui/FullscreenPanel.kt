@@ -3,6 +3,7 @@ package com.chrisgrou.mytube.ui
 import android.annotation.SuppressLint
 import android.content.Context
 import android.content.res.Configuration
+import android.graphics.Bitmap
 import android.os.SystemClock
 import android.text.format.DateUtils
 import android.view.Gravity
@@ -11,9 +12,11 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import androidx.core.graphics.drawable.RoundedBitmapDrawableFactory
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.isVisible
@@ -28,7 +31,7 @@ import kotlin.math.roundToInt
 /**
  * What we add to the video in fullscreen.
  *
- * Its title and channel, at the top left, which come and go with YouTube's buttons.
+ * Its title and channel, with the channel's picture, at the top left, which come and go with YouTube's buttons.
  *
  * Its chapters: a column over its right side, and the button that opens it, which also comes
  * and goes with the others. Whether it's open is remembered. Only sideways, as upright it
@@ -47,6 +50,7 @@ class FullscreenPanel(
 
     private val prefs = Prefs(context)
     private val heading = findViewById<View>(R.id.fullscreenHeading)
+    private val picture = findViewById<ImageView>(R.id.fullscreenPicture)
     private val title = findViewById<TextView>(R.id.fullscreenTitle)
     private val channel = findViewById<TextView>(R.id.fullscreenChannel)
     private val button = findViewById<View>(R.id.chaptersButton)
@@ -82,6 +86,14 @@ class FullscreenPanel(
         channel.text = info.channel
         channel.isVisible = info.channel.isNotEmpty()
         update()
+    }
+
+    fun setChannelPicture(bitmap: Bitmap?) {
+        picture.isVisible = bitmap != null
+        picture.setImageDrawable(bitmap?.let {
+            RoundedBitmapDrawableFactory.create(resources, it).apply { isCircular = true }
+        })
+        requestLayout()
     }
 
     fun setChapters(chapters: List<Chapter>) {
@@ -178,7 +190,9 @@ class FullscreenPanel(
         heading.translationY = (camera?.top ?: 0).toFloat()
         // YouTube's buttons are at the other end, or else the column.
         val taken = max((YOUTUBE_BUTTONS_DP * density).roundToInt(), if (column.isVisible) width + cutout else 0)
-        val room = right - left - taken - (camera?.left ?: 0) - heading.paddingLeft - heading.paddingRight
+        val pictureWidth = if (picture.isVisible) (PICTURE_DP * density).roundToInt() else 0
+        val room = right - left - taken - (camera?.left ?: 0) -
+            heading.paddingLeft - heading.paddingRight - pictureWidth
         if (title.maxWidth != room) {
             title.maxWidth = room
             channel.maxWidth = room
@@ -207,6 +221,8 @@ class FullscreenPanel(
 
     private companion object {
         const val YOUTUBE_BUTTONS_DP = 170
+        /** With the space after it. */
+        const val PICTURE_DP = 50
         const val COLUMN_DP = 300
         const val COLUMN_PART = 0.42f
         const val FOLLOW_MS = 500L
