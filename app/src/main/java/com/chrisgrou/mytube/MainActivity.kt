@@ -684,7 +684,7 @@ class MainActivity : AppCompatActivity() {
 
         WindowInsetsControllerCompat(window, window.decorView)
             .show(WindowInsetsCompat.Type.systemBars())
-        if (isLandscape() && !isInMultiWindowMode && phoneTurned.canDetectOrientation()) {
+        if (isLandscape() && !isInMultiWindowMode) {
             holdUpright()
         } else {
             requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
@@ -702,43 +702,50 @@ class MainActivity : AppCompatActivity() {
      * Fullscreen left with the phone still sideways: the page is only for upright,
      * as sideways YouTube puts a column next to the video. Left to the sensor it
      * would turn right back (and into fullscreen), so that waits until the phone
-     * itself is upright.
+     * is no longer held sideways.
      */
     private fun holdUpright() {
+        stopHoldingUpright()
         showRotationCover()
         requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
-        holdingUpright = true
-        phoneTurned.enable()
+        // A new one each time, as it only reports what's different from the last time,
+        // and first of all from lying flat. So silence means that.
+        phoneTurned = object : OrientationEventListener(this) {
+            override fun onOrientationChanged(degrees: Int) = onPhoneTurned(degrees)
+        }.apply { enable() }
+        handler.postDelayed(backToSensor, FIRST_REPORT_MS)
+        backToSensorPending = true
     }
 
     private fun stopHoldingUpright() {
-        holdingUpright = false
-        phoneTurned.disable()
+        phoneTurned?.disable()
+        phoneTurned = null
         handler.removeCallbacks(backToSensor)
         backToSensorPending = false
     }
 
-    private var holdingUpright = false
+    /** Only while the page is held upright. */
+    private var phoneTurned: OrientationEventListener? = null
     private var backToSensorPending = false
     private val backToSensor = Runnable {
         stopHoldingUpright()
         requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+        DebugLog.add("MyTube[rotate] free to turn")
     }
 
-    private val phoneTurned by lazy {
-        object : OrientationEventListener(this) {
-            override fun onOrientationChanged(degrees: Int) = onPhoneTurned(degrees)
-        }
-    }
-
-    /** [degrees] from upright, clockwise, or -1 when lying flat, which says nothing. */
+    /**
+     * [degrees] from upright, clockwise, or -1 when lying flat. Not sideways is enough:
+     * asking for upright kept the page from turning ever again for someone who holds
+     * the phone at an angle or lying down. Android won't turn it back by itself, as
+     * from upright it takes more than this for sideways.
+     */
     private fun onPhoneTurned(degrees: Int) {
-        if (!holdingUpright || degrees < 0) return
-        val upright = degrees <= UPRIGHT_DEGREES || degrees >= 360 - UPRIGHT_DEGREES
-        if (upright == backToSensorPending) return
-        backToSensorPending = upright
-        // Android takes a moment to notice too, and would still turn it sideways.
-        if (upright) handler.postDelayed(backToSensor, UPRIGHT_MS) else handler.removeCallbacks(backToSensor)
+        if (phoneTurned == null) return
+        val sideways = degrees in 90 - SIDEWAYS_DEGREES..90 + SIDEWAYS_DEGREES ||
+            degrees in 270 - SIDEWAYS_DEGREES..270 + SIDEWAYS_DEGREES
+        if (sideways != backToSensorPending) return
+        backToSensorPending = !sideways
+        if (sideways) handler.removeCallbacks(backToSensor) else handler.postDelayed(backToSensor, NOT_SIDEWAYS_MS)
     }
 
     private fun keepScreenOn(keepOn: Boolean) {
@@ -770,8 +777,10 @@ class MainActivity : AppCompatActivity() {
         private const val UNCOVER_MAX_MS = 300L
         private const val UNCOVER_POLL_MS = 16L
 
-        private const val UPRIGHT_DEGREES = 20
-        private const val UPRIGHT_MS = 400L
+        /** Either way from lying on its side. */
+        private const val SIDEWAYS_DEGREES = 40
+        private const val NOT_SIDEWAYS_MS = 200L
+        private const val FIRST_REPORT_MS = 1_000L
 
         // Hosts (and their subdomains) that stay inside the WebView — the
         // app's own navigation (youtube.com itself) and Google's sign-in flow
@@ -884,12 +893,12 @@ class MainActivity : AppCompatActivity() {
 
     override fun onPause() {
         super.onPause()
-        phoneTurned.disable()
+        phoneTurned?.disable()
     }
 
     override fun onResume() {
         super.onResume()
-        if (holdingUpright) phoneTurned.enable()
+        phoneTurned?.enable()
         adBlockEnabled = Prefs(this).blockAds
         // Picks up a filter toggle change made in Settings without a full reload.
         webView.evaluateJavascript(
