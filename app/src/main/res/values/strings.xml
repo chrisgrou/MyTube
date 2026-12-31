@@ -71,6 +71,8 @@
     <string name="section_content">Περιεχόμενο</string>
     <string name="pref_threaded_title">Απαντήσεις με εσοχές</string>
     <string name="pref_threaded_summary">Όσες γράφουν @όνομα</string>
+    <string name="pref_pause_short_title">Παύση Short στα σχόλια</string>
+    <string name="pref_pause_short_summary">Συνεχίζει όταν τα κλείσεις</string>
     <string name="section_hide">Απόκρυψη</string>
     <string name="pref_hide_tags">Tags στην Αρχική</string>
     <string name="pref_hide_home_shorts">Shorts στην Αρχική</string>

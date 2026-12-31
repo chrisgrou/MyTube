@@ -1301,3 +1301,8 @@ seek στο κέντρο (το κάλυπτε το δάχτυλο). Τώρα έ�
   `FEcomment_shorts_mweb_top_level`: με αυτό ούτε ο client `WEB` παίρνει τις εικόνες. Με `FEcomment_shorts_web_top_level` έρχονται.
 - `desktopToken` (FeedScript) αλλάζει το όνομα και τα μήκη μέσα στο token (protobuf σε base64). Τα υπόλοιπα token μένουν ίδια. Το endpoint είναι το ίδιο με
   της απάντησης που συμπληρώνεται.
+
+### 79. Παύση Short στα σχόλια (v1.33.0)
+- Ζητήθηκε από τον χρήστη. `Prefs.pauseShortForComments`, προεπιλογή κλειστή. `pauseForComments` (FeedScript) στο `tick`, με τον selector `SHORT_COMMENTS`
+  (όχι η περιγραφή).
+- Δρα μόνο στο άνοιγμα και στο κλείσιμο: ό,τι κάνει ο χρήστης με το play/pause στο μεταξύ μένει. Συνεχίζει μόνο αν το σταματήσαμε εμείς και είναι το ίδιο Short.

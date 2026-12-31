@@ -56,6 +56,7 @@ object FeedScript {
   var homeLayout = 'cards';
   var hiddenElements = '';
   var threadedReplies = false;
+  var pauseShortForComments = false;
   function readPreferences() {
     try { hideEnabled = window.MyTubeNative.isHideImagePostsEnabled(); } catch (e) {}
     try { adBlockEnabled = window.MyTubeNative.isAdBlockEnabled(); } catch (e) {}
@@ -63,6 +64,7 @@ object FeedScript {
     try { hiddenElements = window.MyTubeNative.getHiddenElements(); } catch (e) {}
     try { fastStartEnabled = window.MyTubeNative.isFastStartEnabled(); } catch (e) {}
     try { threadedReplies = window.MyTubeNative.isThreadedRepliesEnabled(); } catch (e) {}
+    try { pauseShortForComments = window.MyTubeNative.isPauseShortForCommentsEnabled(); } catch (e) {}
   }
   readPreferences();
 
@@ -1130,6 +1132,34 @@ object FeedScript {
     }
   }
 
+  // If asked for in Settings, a Short waits while its comments are read. Only on the way in and
+  // out, so that one started or stopped by hand in between stays as it was left.
+  var shortCommentsOpen = false;
+  var pausedForComments = null;
+  function forgetPausedForComments() {
+    pausedForComments = null;
+  }
+  function pauseForComments() {
+    var open = !!document.querySelector(SHORT_COMMENTS);
+    if (open === shortCommentsOpen) return;
+    shortCommentsOpen = open;
+    if (open) {
+      var video = pauseShortForComments && findActiveVideo();
+      if (!video || video.paused) return;
+      video.pause();
+      pausedForComments = { video: video, path: location.pathname };
+      // Started by hand since: whatever happens to it after that is the user's doing.
+      video.addEventListener('play', forgetPausedForComments, { once: true });
+    } else if (pausedForComments) {
+      var was = pausedForComments;
+      pausedForComments = null;
+      // Not if it's been swiped away from.
+      if (!was.video.paused || !was.video.isConnected || was.path !== location.pathname) return;
+      var started = was.video.play();
+      if (started) started.catch(function() {});
+    }
+  }
+
   // On a channel's Shorts YouTube leaves the place of the title empty, and has it only
   // in the label for screen readers: "title, 11 thousand views - play Short".
   function applyShortTitles() {
@@ -1255,6 +1285,7 @@ object FeedScript {
     try { reportBottom(); } catch (e) { console.error('MyTube mini failed', e); }
     try { applyShortTitles(); } catch (e) { console.error('MyTube applyShortTitles failed', e); }
     try { reportShortPanel(); } catch (e) { console.error('MyTube reportShortPanel failed', e); }
+    try { pauseForComments(); } catch (e) { console.error('MyTube pauseForComments failed', e); }
     try { applyReplyBox(); } catch (e) { console.error('MyTube applyReplyBox failed', e); }
     try { hideAds(); } catch (e) { console.error('MyTube hideAds failed', e); }
     try { skipVideoAd(); } catch (e) { console.error('MyTube skipVideoAd failed', e); }

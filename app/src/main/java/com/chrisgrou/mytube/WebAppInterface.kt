@@ -62,6 +62,11 @@ class WebAppInterface(
     }
 
     @JavascriptInterface
+    fun isPauseShortForCommentsEnabled(): Boolean {
+        return Prefs(context).pauseShortForComments
+    }
+
+    @JavascriptInterface
     fun isFastStartEnabled(): Boolean {
         return Prefs(context).fastStart
     }
