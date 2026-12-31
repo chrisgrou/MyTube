@@ -1254,7 +1254,7 @@ class MainActivity : AppCompatActivity() {
             if (portrait == "true" || followedTo != Configuration.ORIENTATION_LANDSCAPE || !canTurnSideways()) {
                 return@evaluateJavascript
             }
-            DebugLog.add("MyTube[rotate] phone turned sideways")
+            DebugLog.add("MyTube[rotate] phone turned sideways, says ${if (phoneAngle.works) "sensor" else "Android"}")
             turnedByUs = true
             requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
         }
@@ -1274,11 +1274,14 @@ class MainActivity : AppCompatActivity() {
     private var isHeldUpright = false
     private var phoneIs: Held? = null
     private var wasNotSideways = false
-    private val noLongerSideways = Runnable {
+    private val noLongerSideways: Runnable = Runnable {
         wasNotSideways = true
-        DebugLog.add("MyTube[rotate] phone no longer sideways")
+        val source = if (phoneAngle.works) "sensor" else if (phoneAngle.asksAndroid) "Android" else "nobody"
+        DebugLog.add("MyTube[rotate] phone no longer sideways, says $source")
+        // Nobody would say when it's turned again, and it would be held forever.
+        if (source == "nobody") backToSensor.run()
     }
-    private val backToSensor = Runnable {
+    private val backToSensor: Runnable = Runnable {
         stopHoldingUpright()
         requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
         DebugLog.add("MyTube[rotate] free to turn")

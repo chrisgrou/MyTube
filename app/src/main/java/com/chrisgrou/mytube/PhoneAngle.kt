@@ -5,9 +5,14 @@ import android.hardware.Sensor
 import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
 import android.hardware.SensorManager
+import android.os.Build
+import android.view.Surface
+import android.view.WindowManager
+import java.util.function.IntConsumer
 import kotlin.math.abs
 import kotlin.math.atan2
 import kotlin.math.hypot
+import kotlin.math.max
 import kotlin.math.roundToInt
 
 /**
@@ -17,6 +22,9 @@ import kotlin.math.roundToInt
  * more than about 63°, as it does when held low or lying down, and that's where turning it
  * upright went unnoticed. Here upright is recognized up to about 78°. Sideways isn't that
  * easy to get to, so that a phone put down doesn't turn the video.
+ *
+ * Some phones let the user keep the sensors from an app, which then hears nothing, or only
+ * zeros: see [works]. What Android itself makes of them is still told, from Android 13.
  */
 class PhoneAngle(context: Context, private val onAngle: (degrees: Int) -> Unit) : SensorEventListener {
 
@@ -24,13 +32,52 @@ class PhoneAngle(context: Context, private val onAngle: (degrees: Int) -> Unit) 
     private val sensor = sensors.getDefaultSensor(Sensor.TYPE_GRAVITY)
         ?: sensors.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
 
+    /** Whether there have been any real readings. */
+    var works = false
+        private set
+
+    /** Whether Android says what it makes of the sensors. */
+    var asksAndroid = false
+        private set
+
+    private val windows = context.getSystemService(WindowManager::class.java)
+    private val mainThread = context.mainExecutor
+    private val onProposed = IntConsumer { rotation ->
+        if (!works) when (rotation) {
+            Surface.ROTATION_0 -> onAngle(0)
+            Surface.ROTATION_90 -> onAngle(270)
+            Surface.ROTATION_270 -> onAngle(90)
+        }
+    }
+
     fun start() {
+        works = false
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            asksAndroid = try {
+                windows.addProposedRotationListener(mainThread, onProposed)
+                true
+            } catch (e: UnsupportedOperationException) {
+                // Not the kind of window it's told to. It's only the second best anyway.
+                false
+            }
+        }
         sensor?.let { sensors.registerListener(this, it, SensorManager.SENSOR_DELAY_UI) }
     }
 
-    fun stop() = sensors.unregisterListener(this)
+    fun stop() {
+        if (asksAndroid && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            windows.removeProposedRotationListener(onProposed)
+        }
+        asksAndroid = false
+        sensors.unregisterListener(this)
+    }
 
-    override fun onSensorChanged(event: SensorEvent) = onAngle(degrees(event.values[0], event.values[1]))
+    override fun onSensorChanged(event: SensorEvent) {
+        val (x, y, z) = event.values
+        if (!works && max(hypot(x, y), abs(z)) < 1f) return
+        works = true
+        onAngle(degrees(x, y))
+    }
 
     override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
 
