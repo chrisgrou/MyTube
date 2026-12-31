@@ -1101,6 +1101,9 @@ class MainActivity : AppCompatActivity() {
         // the phone back to portrait leaves fullscreen (onConfigurationChanged).
         fullscreenFollowsRotation = isLandscape() && lastVideoIsPortrait != true
         if (fullscreenFollowsRotation) return
+        // By its button, or else by something we don't know of yet.
+        val sinceOurTouch = SystemClock.uptimeMillis() - rotationTouchAt
+        DebugLog.add("MyTube[rotate] fullscreen while upright, ${sinceOurTouch}ms after our touch")
 
         // Rotate immediately from the last reported shape so there's no visible
         // flip, then confirm against the DOM in case the cached value came from
@@ -1249,6 +1252,11 @@ class MainActivity : AppCompatActivity() {
         Settings.System.getInt(contentResolver, Settings.System.ACCELEROMETER_ROTATION, 1) == 1
 
     private val turnSideways = Runnable {
+        // In fullscreen without the phone having been turned for it, and now held to match: from here on it's as
+        // if the phone had brought it there, so turning it upright leaves.
+        if (customView != null && requestedOrientation == ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE) {
+            fullscreenFollowsRotation = true
+        }
         if (!canTurnSideways()) return@Runnable
         webView.evaluateJavascript("window.__mytubeVideoIsPortrait && window.__mytubeVideoIsPortrait()") { portrait ->
             if (portrait == "true" || followedTo != Configuration.ORIENTATION_LANDSCAPE || !canTurnSideways()) {
