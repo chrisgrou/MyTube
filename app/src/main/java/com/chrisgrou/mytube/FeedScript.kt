@@ -221,16 +221,18 @@ object FeedScript {
   if (window.Response && Response.prototype && Response.prototype.json) {
     var origJson = Response.prototype.json;
     Response.prototype.json = function() {
-      return origJson.apply(this, arguments).then(handleResponse).then(addGifs);
+      var url = this.url;
+      return origJson.apply(this, arguments).then(handleResponse).then(function(response) { return addGifs(response, url); });
     };
     // How the page reads its comments: as text, parsed later.
     var origText = Response.prototype.text;
     Response.prototype.text = function() {
+      var url = this.url;
       return origText.apply(this, arguments).then(function(text) {
         if (!continuations.length || text.indexOf('"commentImageAttachmentViewModel":{') < 0) return text;
         var response;
         try { response = origParse(text); } catch (e) { return text; }
-        return Promise.resolve(addGifs(response)).then(function() { return origStringify(response); });
+        return Promise.resolve(addGifs(response, url)).then(function() { return origStringify(response); });
       });
     };
   }
@@ -258,7 +260,31 @@ object FeedScript {
     return found;
   }
 
-  function addGifs(response) {
+  // The comments of Shorts are asked for by a name for the mobile site, inside the token,
+  // and are without the addresses whoever asks. The desktop site has its own:
+  // FEcomment_shorts_mweb_top_level -> FEcomment_shorts_web_top_level. The token is
+  // <5 bytes> <length of the rest> 0x12 <length of the name> <name> ...
+  function desktopToken(token) {
+    try {
+      var bytes = atob(decodeURIComponent(token).replace(/-/g, '+').replace(/_/g, '/'));
+      var at = 5;
+      while (bytes.charCodeAt(at) > 127) at++;
+      var rest = bytes.slice(at + 1);
+      var nameEnd = 2 + rest.charCodeAt(1);
+      var name = rest.slice(2, nameEnd);
+      if (rest.charCodeAt(0) !== 0x12 || !/^FEcomment_\w*mweb_/.test(name)) return token;
+      name = name.replace('mweb_', 'web_');
+      rest = rest[0] + String.fromCharCode(name.length) + name + rest.slice(nameEnd);
+      var length = '';
+      for (var left = rest.length; ; left >>= 7) {
+        length += String.fromCharCode(left > 127 ? left & 127 | 128 : left);
+        if (left <= 127) break;
+      }
+      return encodeURIComponent(btoa(bytes.slice(0, 5) + length + rest).replace(/\+/g, '-').replace(/\//g, '_'));
+    } catch (e) { return token; }
+  }
+
+  function addGifs(response, url) {
     if (!continuations.length || !response || !(response.onResponseReceivedEndpoints || response.onResponseReceivedActions)) {
       return response;
     }
@@ -267,20 +293,20 @@ object FeedScript {
       missing = findGifs(response, []).filter(function(gif) { return !gif.image && gif.externalImageId; });
     } catch (e) { return response; }
     if (!missing.length) return response;
-    var filled = fillGifs(missing, continuations.slice()).catch(function() {});
+    var filled = fillGifs(missing, continuations.slice(), /\/v1\/browse/.test(url) ? 'browse' : 'next').catch(function() {});
     var late = new Promise(function(resolve) { setTimeout(resolve, GIFS_WAIT_MS); });
     return Promise.race([filled, late]).then(function() { return response; });
   }
 
-  function fillGifs(missing, requests) {
+  function fillGifs(missing, requests, endpoint) {
     var request = requests.shift();
     if (!request || !missing.length) return Promise.resolve();
     var client = Object.assign({}, request.client, { clientName: 'WEB' });
-    return fetch('/youtubei/v1/next?prettyPrint=false', {
+    return fetch('/youtubei/v1/' + endpoint + '?prettyPrint=false', {
       method: 'POST',
       credentials: 'omit',
       headers: { 'Content-Type': 'application/json' },
-      body: origStringify({ context: { client: client }, continuation: request.token })
+      body: origStringify({ context: { client: client }, continuation: desktopToken(request.token) })
     }).then(function(answer) {
       return answer.ok ? origJson.call(answer) : null;
     }).then(function(answer) {
@@ -291,7 +317,7 @@ object FeedScript {
         if (!full) return true;
         ['image', 'width', 'height', 'aspectRatio', 'unavailableText'].forEach(function(key) { gif[key] = full[key]; });
         return false;
-      }), requests);
+      }), requests, endpoint);
     });
   }
 

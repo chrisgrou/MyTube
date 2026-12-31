@@ -1295,3 +1295,9 @@ seek στο κέντρο (το κάλυπτε το δάχτυλο). Τώρα έ�
   Android **και όσο η οθόνη κρατιέται όρθια**. Πριν το 13 χωρίς αισθητήρα: ελευθερώνεται μετά από 1 s, όπως παλιά.
 - Χωρίς αισθητήρα το γύρισμα δεν γίνεται πιο γρήγορο από του Android.
 - Log: `says sensor` / `says Android` / `says nobody`.
+
+### 78. GIF στα σχόλια των Shorts (v1.32.7)
+- Αναφορά του χρήστη με screenshot. Τα Shorts ζητούν τα σχόλια από το `browse`, όχι από το `next`, και το token έχει μέσα το όνομα
+  `FEcomment_shorts_mweb_top_level`: με αυτό ούτε ο client `WEB` παίρνει τις εικόνες. Με `FEcomment_shorts_web_top_level` έρχονται.
+- `desktopToken` (FeedScript) αλλάζει το όνομα και τα μήκη μέσα στο token (protobuf σε base64). Τα υπόλοιπα token μένουν ίδια. Το endpoint είναι το ίδιο με
+  της απάντησης που συμπληρώνεται.
