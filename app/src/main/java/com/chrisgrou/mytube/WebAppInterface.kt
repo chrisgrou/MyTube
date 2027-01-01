@@ -1,11 +1,15 @@
 package com.chrisgrou.mytube
 
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.webkit.JavascriptInterface
+import android.widget.Toast
 import org.json.JSONArray
 import org.json.JSONException
 
@@ -92,6 +96,21 @@ class WebAppInterface(
     @JavascriptInterface
     fun showKeyboard() {
         mainHandler.post { onShowKeyboard() }
+    }
+
+    /** From a Share button; false if the page is to do what it would have. */
+    @JavascriptInterface
+    fun copyLink(url: String): Boolean {
+        if (!url.startsWith("https://youtu.be/") && !url.startsWith("https://youtube.com/")) return false
+        mainHandler.post {
+            val clipboard = context.getSystemService(ClipboardManager::class.java)
+            clipboard.setPrimaryClip(ClipData.newPlainText("YouTube", url))
+            // Newer Android shows what has been copied by itself.
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
+                Toast.makeText(context, R.string.link_copied, Toast.LENGTH_SHORT).show()
+            }
+        }
+        return true
     }
 
     /** From a comment; false if the page is to open it by itself. */

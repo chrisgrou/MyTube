@@ -124,4 +124,5 @@
     <string name="open_channel">Σελίδα του καναλιού</string>
     <string name="chapters">Κεφάλαια</string>
     <string name="chapters_close">Κλείσιμο των κεφαλαίων</string>
+    <string name="link_copied">Ο σύνδεσμος αντιγράφηκε</string>
 </resources>

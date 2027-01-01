@@ -1853,6 +1853,51 @@ object FeedScript {
     window.addEventListener(type, onDrawnTouch, { capture: true, passive: type !== 'click' });
   });
 
+  // Share copies the video's link, without YouTube's menu or what it adds to track where
+  // the link goes. By the label, which is all that tells the button apart.
+  var SHARE_LABEL = /^\s*(share|\u03ba\u03bf\u03b9\u03bd\u03bf\u03c0\u03bf\u03af|\u03ba\u03bf\u03b9\u03bd\u03ae \u03c7\u03c1\u03ae\u03c3\u03b7)/i;
+  var SHARE_BARS = 'yt-compactify-video-action-bar-view-model, ytm-slim-video-action-bar-renderer, reel-action-bar-view-model';
+  var SHEET = 'bottom-sheet-container';
+  var SHEET_ROW = 'ytm-menu-service-item-renderer, ytm-menu-navigation-item-renderer, ytm-menu-item, yt-list-item-view-model';
+  // The video of the card whose menu was opened last.
+  var cardAddress = '';
+
+  function linkTo(address) {
+    var short = /\/shorts\/([\w-]{11})/.exec(address);
+    if (short) return 'https://youtube.com/shorts/' + short[1];
+    var id = videoIdIn(address);
+    return id ? 'https://youtu.be/' + id : '';
+  }
+
+  window.addEventListener('click', function(e) {
+    var target = e.target;
+    if (!target || !target.closest) return;
+    var address = '';
+    var row = target.closest(SHEET) && target.closest(SHEET_ROW);
+    if (row) {
+      if (SHARE_LABEL.test(row.textContent)) address = cardAddress;
+    } else {
+      var button = target.closest('button');
+      if (!button) return;
+      if (button.closest(SHARE_BARS)) {
+        if (SHARE_LABEL.test(button.getAttribute('aria-label') || '')) address = location.href;
+      } else if (!button.closest(SHEET + ', ytw-scrim')) {
+        var card = button.closest('ytm-media-item, .ytLockupViewModelHost, ytm-compact-video-renderer, ytm-shorts-lockup-view-model');
+        var anchor = card && card.querySelector('a[href*="/watch?"], a[href*="/shorts/"]');
+        cardAddress = anchor ? anchor.href : '';
+      }
+    }
+    var link = linkTo(address);
+    // Left to YouTube if it can't be copied.
+    try { if (!link || window.MyTubeNative.copyLink(link) !== true) return; } catch (err) { return; }
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    if (row) {
+      var scrim = visibleScrim();
+      if (scrim) scrim.click();
+    }
+  }, true);
+
   // Android's back on a video's page: first what's open over it, then the mini player.
   function closeOnWatch() {
     var reply = findReplyInput();
