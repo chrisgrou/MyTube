@@ -1328,9 +1328,18 @@ seek στο κέντρο (το κάλυπτε το δάχτυλο). Τώρα έ�
   άνοιγμα και στα 0,4/1,2/2,5 s. Τελειώνει με πάτημα **έξω** από το panel, με αλλαγή Short, ή με play από την ειδοποίηση.
 - Log: `comments open, setting= videos= playing=`, `started|found playing|playing at the opening after Nms, paused`.
 
-### 84. «Tap to unmute» (v1.33.5)
-- Εμφανίζεται και με τη «Γρήγορη εκκίνηση» κλειστή και σε Shorts, άρα δεν φταίει το `eAFgAQ` (η υπόθεση του 73 δεν αρκούσε).
-- Είναι το `ytm-muted-autoplay-overlay`: ο player είναι σε muted autoplay (`isMutedByEmbedsMutedAutoplay`), και το `video.muted=false` του `restoreSound` δεν τον βγάζει.
-  Το δικό του click κάνει `unMute()` + `loadVideoById(id, currentTime)`, μόνο με `currentTime>0`.
-- `pressUnmuteOverlay` στο `tick`: πατά το overlay, ως 3 φορές ανά διεύθυνση, όχι σε `/watch` με αποθηκευμένη σίγαση. Log `[sound] tap to unmute pressed`.
-- Άγνωστο γιατί ο player μπαίνει σε αυτή τη λειτουργία, και αν το προκάλεσε δική μας αλλαγή. Δεν αναπαράγεται εδώ.
+### 84. «Tap to unmute»: η αιτία (v1.33.5)
+- Από τον κώδικα του player (`e03ac44d`): κρατά ως 4 `<video>` που φτιάχτηκαν μέσα σε click **της σελίδας του** (`De`, listener στο `window`). Αν δεν υπάρχει κανένα
+  όταν φορτώνει βίντεο, ξεκινά σε σίγαση και δείχνει `.ytp-unmute`.
+- Δική μας αιτία, από τη v1.29.0: το βίντεο επιλέγεται στο `browsePage` και φορτώνει στο κύριο WebView, χωρίς click εκεί. Το ίδιο με link άλλης εφαρμογής.
+  Εμείς κάναμε `video.muted=false`, αλλά ο player νόμιζε ότι είναι σε σίγαση: ήχος, μικρή διακοπή, και το κουμπί.
+- `window.addEventListener` τυλιγμένο: αναγνωρίζει τον listener από το κείμενό του (`"VIDEO"` και `.load()`), τον καλεί αμέσως, και ξανά σε `loadstart` και `tick`.
+- Δίχτυ αν αλλάξει ο player: `pressUnmuteButton`, με log `[sound] started muted, unlock=found|missing`.
+- Επιβεβαιώθηκε με τον πραγματικό κώδικα του player (`base.js`) σε τοπική σελίδα: χωρίς click `isMutedByMutedAutoplay()=true` και κουμπί, με click όχι. Με το
+  build 109 σίγαση, με τη v1.33.5 ήχος. Τα τεστ στο ζωντανό YouTube δεν ξανάτρεξαν με την τελική μορφή (429/CAPTCHA).
+- Λάθος υποθέσεις ως εδώ: αποθηκευμένη σίγαση (73), «Γρήγορη εκκίνηση», `ytm-muted-autoplay-overlay` (αυτό είναι για embeds).
+
+### 85. Το «πίσω» δεν ανοίγει τη μπάρα (v1.33.5)
+- Απόφαση του χρήστη, αλλάζει το «όπως στο stock» της v1.29.0: πίσω από βίντεο = `goBackFromPlayer` (ή `closeVideo` αν από κάτω είναι η λίστα). Πρώτα κλείνουν
+  μενού/σχόλια (`__mytubeBack`). Η ουρά μένει, χωρίς να φαίνεται μπάρα.
+- `videoFromOutsideAt` (πριν `shortFromOutsideAt`, 70): ισχύει πια και για `/watch`.

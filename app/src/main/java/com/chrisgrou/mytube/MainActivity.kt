@@ -73,8 +73,8 @@ class MainActivity : AppCompatActivity() {
     /** YouTube's settings were opened from the app's; read from the page's thread too. */
     @Volatile
     private var cameFromAppSettings = false
-    /** Where in the page's history the Short is that another app opened. */
-    private var shortFromOutsideAt: Int? = null
+    /** Where in the page's history the video or Short is that another app opened. */
+    private var videoFromOutsideAt: Int? = null
     /** In the background with nothing playing: only the user can start something, from the notification. */
     private var startsNothing = false
 
@@ -355,7 +355,7 @@ class MainActivity : AppCompatActivity() {
             youTubeUrlFrom(intent)?.let { webView.loadUrl(it) }
         } else {
             val url = youTubeUrlFrom(intent)
-            url?.let(::rememberShortFromOutside)
+            url?.let(::rememberVideoFromOutside)
             webView.loadUrl(url ?: HOME_URL)
         }
     }
@@ -431,20 +431,19 @@ class MainActivity : AppCompatActivity() {
     private fun isDarkTheme() =
         resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
 
-    /** Back from a Short that another app opened is back to that app: see [backToOtherApp]. */
-    private fun rememberShortFromOutside(url: String) {
-        val isShort = !cameFromAppSettings && Uri.parse(url).path?.startsWith("/shorts/") == true
-        shortFromOutsideAt = if (isShort) webView.copyBackForwardList().currentIndex + 1 else null
+    /** Back from a video or Short that another app opened is back to that app: see [backToOtherApp]. */
+    private fun rememberVideoFromOutside(url: String) {
+        videoFromOutsideAt = if (!cameFromAppSettings && BrowsePage.isVideo(url)) webView.copyBackForwardList().currentIndex + 1 else null
     }
 
     /**
-     * Not to the page before it, which may be another Short: that would start by itself,
+     * Not to the page before it, which may be another video: that would start by itself,
      * and be heard behind the other app.
      */
     private fun backToOtherApp(): Boolean {
-        val at = shortFromOutsideAt ?: return false
-        if (!isOnShort() || webView.copyBackForwardList().currentIndex > at) return false
-        shortFromOutsideAt = null
+        val at = videoFromOutsideAt ?: return false
+        if (!(isOnShort() || isOnVideoPage()) || webView.copyBackForwardList().currentIndex > at) return false
+        videoFromOutsideAt = null
         controlPage(PlaybackCommand.PAUSE)
         pageInfo = pageInfo.copy(playing = false)
         moveTaskToBack(true)
@@ -471,7 +470,7 @@ class MainActivity : AppCompatActivity() {
         setIntent(intent)
         youTubeUrlFrom(intent)?.let {
             closeChannel(resume = false)
-            rememberShortFromOutside(it)
+            rememberVideoFromOutside(it)
             if (browsing && !BrowsePage.isVideo(it)) {
                 browsePage?.webView?.loadUrl(it)
             } else {
@@ -510,6 +509,8 @@ class MainActivity : AppCompatActivity() {
     private var pullBox: List<Float>? = null
     /** The page behind began with the channel of the video, so there back is to the video. */
     private var returnsToVideo = false
+    /** What the video was opened from, while the page behind it is its channel instead. */
+    private var pageUnderChannel: String? = null
     /** Null until the page behind has said where its tabs are. */
     private var miniBottom: Float? = null
 
@@ -575,7 +576,9 @@ class MainActivity : AppCompatActivity() {
                 box != null -> {
                     miniPlayer.setVideo(box)
                     val isFirst = browsePage == null
+                    val before = pageBeforeVideo() ?: browsePage?.webView?.url ?: HOME_URL
                     prepareBrowsePage(url)
+                    pageUnderChannel = before
                     returnsToVideo = isFirst
                     showBrowsePage(withMini = true)
                     findVideoForMini()
@@ -600,6 +603,7 @@ class MainActivity : AppCompatActivity() {
         historyBeforeBrowsing = webView.copyBackForwardList().currentIndex
         // Only once: from the video, back leads here again.
         returnsToVideo = false
+        pageUnderChannel = null
         val existing = browsePage
         if (existing == null) {
             browsePage = createBrowsePage(background).also { it.webView.loadUrl(from ?: HOME_URL) }
@@ -684,6 +688,7 @@ class MainActivity : AppCompatActivity() {
     private fun openVideo(url: String) {
         val isPlayingIt = inMini && VIDEO_ID_IN_URL.find(url)?.groupValues?.get(1) == videoIdOnPage()
         if (!isPlayingIt) {
+            pageUnderChannel = null
             if (browsing) {
                 // Until the next page is there, the last video would go on.
                 controlPage(PlaybackCommand.PAUSE)
@@ -1740,8 +1745,10 @@ class MainActivity : AppCompatActivity() {
                 return super.onKeyDown(keyCode, event)
             }
             if (canMinimize()) {
+                // To where it was opened from, and without it: the bar is for when it's
+                // asked for, by pulling the video down or with its arrow.
                 webView.evaluateJavascript("!!window.__mytubeBack && window.__mytubeBack()") { closed ->
-                    if (closed != "true") minimize(onNotReady = { if (!goBackFromPlayer()) finish() })
+                    if (closed != "true" && !backToOtherApp() && !goBackFromPlayer()) finish()
                 }
                 return true
             }
@@ -1753,6 +1760,8 @@ class MainActivity : AppCompatActivity() {
     /** False if there's nothing before what the player's page shows now. */
     private fun goBackFromPlayer(): Boolean {
         if (browsePage != null && webView.copyBackForwardList().currentIndex <= historyBeforeBrowsing) {
+            pageUnderChannel?.let { browsePage?.webView?.loadUrl(it) }
+            pageUnderChannel = null
             closeVideo()
             return true
         }
