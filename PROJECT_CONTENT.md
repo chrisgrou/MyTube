@@ -1327,3 +1327,10 @@ seek στο κέντρο (το κάλυπτε το δάχτυλο). Τώρα έ�
 - Καλύπτονται και τα δύο: `shortHold` όσο τα σχόλια είναι ανοιχτά (και 3 s μετά): κάθε `playing` από όποιο βίντεο παύεται, και έλεγχος όλων των `<video>` στο
   άνοιγμα και στα 0,4/1,2/2,5 s. Τελειώνει με πάτημα **έξω** από το panel, με αλλαγή Short, ή με play από την ειδοποίηση.
 - Log: `comments open, setting= videos= playing=`, `started|found playing|playing at the opening after Nms, paused`.
+
+### 84. «Tap to unmute» (v1.33.5)
+- Εμφανίζεται και με τη «Γρήγορη εκκίνηση» κλειστή και σε Shorts, άρα δεν φταίει το `eAFgAQ` (η υπόθεση του 73 δεν αρκούσε).
+- Είναι το `ytm-muted-autoplay-overlay`: ο player είναι σε muted autoplay (`isMutedByEmbedsMutedAutoplay`), και το `video.muted=false` του `restoreSound` δεν τον βγάζει.
+  Το δικό του click κάνει `unMute()` + `loadVideoById(id, currentTime)`, μόνο με `currentTime>0`.
+- `pressUnmuteOverlay` στο `tick`: πατά το overlay, ως 3 φορές ανά διεύθυνση, όχι σε `/watch` με αποθηκευμένη σίγαση. Log `[sound] tap to unmute pressed`.
+- Άγνωστο γιατί ο player μπαίνει σε αυτή τη λειτουργία, και αν το προκάλεσε δική μας αλλαγή. Δεν αναπαράγεται εδώ.

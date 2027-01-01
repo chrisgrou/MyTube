@@ -607,6 +607,41 @@ object FeedScript {
     } catch (e) {}
   }
 
+  // "Tap to unmute": YouTube's player started the video muted on its own account, and
+  // unmuting the video doesn't take it out of that. Its own button does: it unmutes and
+  // loads the video again from the same place. Pressed for the user, who hasn't asked for
+  // silence. It does nothing at the very start of a video, hence the further tries.
+  var MUTED_OVERLAY = 'ytm-muted-autoplay-overlay';
+  var MAX_OVERLAY_PRESSES = 3;
+  var overlayPressedFor = '';
+  var overlayPresses = 0;
+  var overlayPressedAt = 0;
+  function pressUnmuteOverlay() {
+    var overlay = document.querySelector(MUTED_OVERLAY);
+    if (!overlay || !overlay.getClientRects().length) return;
+    // It would start a Short that's waiting for its comments to be read.
+    if (shortHold) return;
+    if (!onShortsPage()) {
+      try { if (window.MyTubeNative.isPreferredMuted()) return; } catch (e) { return; }
+    }
+    var video = findActiveVideo();
+    if (!video || !video.currentTime) return;
+    if (overlayPressedFor !== location.href) {
+      overlayPressedFor = location.href;
+      overlayPresses = 0;
+      overlayPressedAt = 0;
+    }
+    // Time for the last press to take effect.
+    if (overlayPresses >= MAX_OVERLAY_PRESSES || Date.now() - overlayPressedAt < 1000) return;
+    overlayPresses++;
+    overlayPressedAt = Date.now();
+    try {
+      window.MyTubeNative.logDebug('MyTube[sound] tap to unmute pressed, shorts=' + onShortsPage() +
+        ' muted=' + video.muted + ' at=' + Math.round(video.currentTime * 1000) + 'ms times=' + overlayPresses);
+    } catch (e) {}
+    overlay.click();
+  }
+
   var POST_SELECTOR = 'ytm-backstage-post-thread-renderer, ytm-backstage-post-renderer, ytm-post-multi-image-renderer, ytm-shared-post-renderer';
   var ITEM_WRAPPER_SELECTOR = 'ytm-rich-section-renderer, ytm-rich-item-renderer, ytm-item-section-renderer > div';
 
@@ -1339,6 +1374,7 @@ object FeedScript {
     try { reportBottom(); } catch (e) { console.error('MyTube mini failed', e); }
     try { applyShortTitles(); } catch (e) { console.error('MyTube applyShortTitles failed', e); }
     try { reportShortPanel(); } catch (e) { console.error('MyTube reportShortPanel failed', e); }
+    try { pressUnmuteOverlay(); } catch (e) { console.error('MyTube pressUnmuteOverlay failed', e); }
     try { pauseForComments(); } catch (e) { console.error('MyTube pauseForComments failed', e); }
     try { applyReplyBox(); } catch (e) { console.error('MyTube applyReplyBox failed', e); }
     try { hideAds(); } catch (e) { console.error('MyTube hideAds failed', e); }
