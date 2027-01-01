@@ -1132,8 +1132,8 @@ object FeedScript {
     }
   }
 
-  // If asked for in Settings, a Short waits while its comments are read. Only on the way in and
-  // out, so that one started or stopped by hand in between stays as it was left.
+  // If asked for in Settings, a Short is paused when its comments are opened, and stays so after
+  // they're closed, until it's pressed. One started by hand in between is left playing.
   var PAUSE_AGAIN_WITHIN_MS = 3000;
   var shortCommentsOpen = false;
   var pausedForComments = null;
@@ -1160,6 +1160,7 @@ object FeedScript {
   function onPlayedWhileWaiting() {
     var was = pausedForComments;
     if (!was) return;
+    if (was.path !== location.pathname) return stopWaiting();
     var after = Date.now() - was.at;
     // Nobody pressed anything, so it's the page starting it again by itself.
     if (lastPressAt <= was.at && after < PAUSE_AGAIN_WITHIN_MS) {
@@ -1184,17 +1185,18 @@ object FeedScript {
       var video = findActiveVideo();
       logPause('comments open, setting=' + pauseShortForComments + ' video=' +
         (!video ? 'none' : video.paused ? 'paused' : 'playing'));
+      stopWaiting();
       if (!pauseShortForComments || !video || video.paused) return;
       pausedForComments = { video: video, path: location.pathname, at: Date.now() };
       setShortPlaying(video, false);
       video.addEventListener('playing', onPlayedWhileWaiting);
     } else if (pausedForComments) {
+      // Closing them mustn't start it either, if the page has that in mind.
       var was = pausedForComments;
-      stopWaiting();
-      // Not if it's been swiped away from.
-      if (!was.video.paused || !was.video.isConnected || was.path !== location.pathname) return;
-      logPause('comments closed, going on');
-      setShortPlaying(was.video, true);
+      was.at = Date.now();
+      setTimeout(function() {
+        if (pausedForComments === was && !shortCommentsOpen) stopWaiting();
+      }, PAUSE_AGAIN_WITHIN_MS);
     }
   }
 
