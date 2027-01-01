@@ -1052,17 +1052,28 @@ object FeedScript {
     var root = list.parentElement && list.parentElement.querySelector('ytm-comment-renderer');
     if (root && !list.contains(root)) lastBy[authorOf(root)] = null;
     var children = replies.map(function() { return []; });
+    var signatures = replies.map(signatureOf);
     var top = [];
     replies.forEach(function(reply, i) {
       var name = separateMention(reply, Object.keys(lastBy));
       var parent = name ? lastBy[name] : null;
+      var known = knownParent(signatures[i]);
+      if (known) {
+        var at = signatures.indexOf(known);
+        // The comment that all of these are for isn't among them.
+        if (at >= 0 && at !== i) parent = at;
+        else if (root && signatureOf(root) === known) parent = null;
+      }
       (parent === null ? top : children[parent]).push(i);
       lastBy[authorOf(reply)] = i;
     });
 
     var order = 0;
+    var placed = {};
     function place(indices, depth) {
       indices.forEach(function(i) {
+        if (placed[i]) return;
+        placed[i] = true;
         setIfChanged(replies[i], DEPTH_ATTRIBUTE, threadedReplies ? String(Math.min(depth, 3)) : null);
         var position = threadedReplies ? String(order++) : '';
         if (replies[i].style.order !== position) replies[i].style.order = position;
@@ -1070,6 +1081,8 @@ object FeedScript {
       });
     }
     place(top, 0);
+    // None is left out, should two ever be for each other.
+    place(replies.map(function(reply, i) { return i; }), 0);
     setIfChanged(list, THREADED_ATTRIBUTE, threadedReplies ? '' : null);
   }
 
@@ -1309,11 +1322,15 @@ object FeedScript {
   function applyReplyBox() {
     var input = findReplyInput();
     if (input === replyInput) return;
+    if (replyInput) rememberReply();
     replyInput = input;
     setRootAttribute(REPLYING_ATTRIBUTE, input ? '' : null);
     if (!input) return;
     var footer = input.closest('dialog').querySelector('.ytSpecDialogLayoutFooter');
     if (footer && commentPressed) footer.setAttribute('data-mytube-reply-to', '\u21aa ' + authorOf(commentPressed));
+    repliedTo = commentPressed && commentPressed.isConnected ? signatureOf(commentPressed) : '';
+    written = '';
+    mentionAuthor(input);
     showCommentPressed();
     // More than once: the menu it was opened from takes the focus back as it closes,
     // and the keyboard only opens once the WebView knows that there is a text box.
@@ -1325,6 +1342,102 @@ object FeedScript {
       }, delay);
     });
   }
+
+  // YouTube's box starts empty, and a reply to a reply that doesn't name its author is one
+  // to the whole conversation for everyone who reads it, as in YouTube's own app the name
+  // is there from the start. It can be deleted.
+  function mentionAuthor(input) {
+    if (input.value || !commentPressed || !commentPressed.closest('ytm-comment-replies-renderer')) return;
+    var name = authorOf(commentPressed);
+    if (name.charAt(0) !== '@') return;
+    // As if typed: the page only knows of what comes with an event.
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(input, name + ' ');
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    try { input.setSelectionRange(input.value.length, input.value.length); } catch (e) {}
+  }
+
+  // Which comment each of the user's replies was for. YouTube doesn't say, and the name
+  // leaves it open when its author has written more than one. By text, as they have no ids
+  // on the page; kept for the next time the same comments are read.
+  var OWN_REPLIES_KEY = 'mytube-own-replies';
+  var OWN_REPLIES_MAX = 100;
+  var REPLY_SHOWN_WITHIN_MS = 120000;
+  var ownReplies = null;
+  var repliedTo = '';
+  var written = '';
+  var justWritten = null;
+
+  function compact(text) {
+    return (text || '').replace(/[\s\u200b]+/g, '').slice(0, 200);
+  }
+
+  function signatureOf(comment) {
+    var text = comment.querySelector('.YtmCommentRendererText');
+    return authorOf(comment) + '|' + compact(text && text.textContent);
+  }
+
+  function readOwnReplies() {
+    if (ownReplies) return ownReplies;
+    try { ownReplies = origParse(localStorage.getItem(OWN_REPLIES_KEY)) || []; } catch (e) {}
+    if (!Array.isArray(ownReplies)) ownReplies = [];
+    return ownReplies;
+  }
+
+  // The box is gone: sent, or given up, in which case no such comment appears.
+  function rememberReply() {
+    if (repliedTo && compact(written)) justWritten = { text: compact(written), to: repliedTo, at: Date.now() };
+    repliedTo = '';
+    written = '';
+  }
+
+  /** The signature of the comment that the one with this [signature] is known to be for. */
+  function knownParent(signature) {
+    var text = signature.slice(signature.indexOf('|') + 1);
+    if (justWritten && text === justWritten.text && Date.now() - justWritten.at < REPLY_SHOWN_WITHIN_MS) {
+      var replies = readOwnReplies().filter(function(pair) { return pair[0] !== signature; });
+      replies.push([signature, justWritten.to]);
+      ownReplies = replies.slice(-OWN_REPLIES_MAX);
+      justWritten = null;
+      try { localStorage.setItem(OWN_REPLIES_KEY, origStringify(ownReplies)); } catch (e) {}
+    }
+    var found = readOwnReplies().filter(function(pair) { return pair[0] === signature; })[0];
+    return found ? found[1] : '';
+  }
+
+  // While something is being written the keyboard stays, unless the user touches something
+  // else or goes back. YouTube takes the focus away by itself after a while, and the
+  // keyboard goes with it.
+  var WRITING_INPUTS = REPLY_INPUT + ', .YtmCommentSimpleboxRendererReply';
+  var TOUCH_MOVES_FOCUS_MS = 800;
+  var MAX_FOCUS_RETURNS = 5;
+  var lastTouchOutsideAt = 0;
+  var focusReturns = 0;
+  window.addEventListener('pointerdown', function(e) {
+    if (!e.isTrusted || !e.target.matches) return;
+    if (!e.target.matches(WRITING_INPUTS)) lastTouchOutsideAt = Date.now();
+    else focusReturns = 0;
+  }, true);
+  document.addEventListener('input', function(e) {
+    if (e.target === replyInput) written = replyInput.value;
+    if (e.isTrusted) focusReturns = 0;
+  }, true);
+  document.addEventListener('focusout', function(e) {
+    var input = e.target;
+    if (!input.matches || !input.matches(WRITING_INPUTS) || Date.now() - lastTouchOutsideAt < TOUCH_MOVES_FOCUS_MS) return;
+    // Once the focus has settled. Still on it if it's the whole app that was left.
+    setTimeout(function() {
+      if (document.activeElement === input || !input.isConnected || !input.getClientRects().length) return;
+      if (Date.now() - lastTouchOutsideAt < TOUCH_MOVES_FOCUS_MS || focusReturns >= MAX_FOCUS_RETURNS) return;
+      focusReturns++;
+      var other = document.activeElement;
+      try {
+        window.MyTubeNative.logDebug('MyTube[reply] focus taken by ' + (other ? other.tagName + '.' + other.className : 'nothing') +
+          ', taken back ' + focusReturns);
+      } catch (err) {}
+      input.focus({ preventScroll: true });
+      try { window.MyTubeNative.showKeyboard(); } catch (err) {}
+    }, 50);
+  }, true);
 
   /** Scrolls the comments so that the one being replied to is right above the box. */
   function showCommentPressed() {
@@ -1381,6 +1494,8 @@ object FeedScript {
   function tick() {
     try { applyPageStyle(); } catch (e) { console.error('MyTube applyPageStyle failed', e); }
     try { applyFilter(); } catch (e) { console.error('MyTube applyFilter failed', e); }
+    // First, as it tells where a reply that was just sent goes.
+    try { applyReplyBox(); } catch (e) { console.error('MyTube applyReplyBox failed', e); }
     try { applyReplies(); } catch (e) { console.error('MyTube applyReplies failed', e); }
     try { reportChapters(); } catch (e) { console.error('MyTube reportChapters failed', e); }
     try { reportPullBox(); } catch (e) { console.error('MyTube reportPullBox failed', e); }
@@ -1389,7 +1504,6 @@ object FeedScript {
     try { reportShortPanel(); } catch (e) { console.error('MyTube reportShortPanel failed', e); }
     try { keepUnlocked(); pressUnmuteButton(); } catch (e) { console.error('MyTube pressUnmuteButton failed', e); }
     try { pauseForComments(); } catch (e) { console.error('MyTube pauseForComments failed', e); }
-    try { applyReplyBox(); } catch (e) { console.error('MyTube applyReplyBox failed', e); }
     try { hideAds(); } catch (e) { console.error('MyTube hideAds failed', e); }
     try { skipVideoAd(); } catch (e) { console.error('MyTube skipVideoAd failed', e); }
   }
