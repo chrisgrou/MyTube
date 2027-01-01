@@ -1133,13 +1133,19 @@ object FeedScript {
   }
 
   // If asked for in Settings, a Short is paused when its comments are opened, and stays so after
-  // they're closed, until it's pressed. One started by hand in between is left playing.
-  var PAUSE_AGAIN_WITHIN_MS = 3000;
+  // they're closed, until it's pressed. Not just a pause at the opening: on a phone the video
+  // was seen as paused right then, and played on. So while held, whatever starts by itself
+  // is paused again.
+  var HOLD_AFTER_CLOSE_MS = 3000;
+  var HOLD_CHECKS_MS = [400, 1200, 2500];
   var shortCommentsOpen = false;
-  var pausedForComments = null;
-  var lastPressAt = 0;
+  var shortHold = null;
+  // Not on the comments themselves: reading them isn't asking for the video.
+  var lastPressOutsideCommentsAt = 0;
   window.addEventListener('pointerdown', function(e) {
-    if (e.isTrusted) lastPressAt = Date.now();
+    if (e.isTrusted && !(e.target.closest && e.target.closest('ytm-engagement-panel'))) {
+      lastPressOutsideCommentsAt = Date.now();
+    }
   }, true);
 
   function logPause(text) {
@@ -1147,56 +1153,64 @@ object FeedScript {
   }
 
   // Through YouTube's player where there is one, as it has its own idea of whether it's playing.
-  function setShortPlaying(video, playing) {
+  function pauseShort(video) {
     var player = playerOf(video);
-    var ask = player && (playing ? player.playVideo : player.pauseVideo);
-    if (ask) ask.call(player);
-    if (video.paused !== playing) return;
-    if (!playing) return video.pause();
-    var started = video.play();
-    if (started) started.catch(function() {});
+    if (player && player.pauseVideo) player.pauseVideo();
+    if (!video.paused) video.pause();
   }
 
-  function onPlayedWhileWaiting() {
-    var was = pausedForComments;
-    if (!was) return;
-    if (was.path !== location.pathname) return stopWaiting();
-    var after = Date.now() - was.at;
-    // Nobody pressed anything, so it's the page starting it again by itself.
-    if (lastPressAt <= was.at && after < PAUSE_AGAIN_WITHIN_MS) {
-      logPause('started again by the page after ' + after + 'ms');
-      setShortPlaying(was.video, false);
-      return;
+  // False once the user has had their say, or has gone elsewhere.
+  function stillHolding() {
+    if (!shortHold) return false;
+    if (shortHold.path !== location.pathname || lastPressOutsideCommentsAt > shortHold.at) {
+      shortHold = null;
+      return false;
     }
-    logPause('started since, leaving it');
-    stopWaiting();
+    return true;
   }
 
-  function stopWaiting() {
-    if (pausedForComments) pausedForComments.video.removeEventListener('playing', onPlayedWhileWaiting);
-    pausedForComments = null;
+  function holdVideo(video, how) {
+    logPause(how + ' after ' + (Date.now() - shortHold.at) + 'ms, paused');
+    pauseShort(video);
   }
+
+  // Every one of them: which one is on screen isn't to be relied on.
+  function holdAll(how) {
+    if (!stillHolding()) return;
+    var videos = document.querySelectorAll('video');
+    for (var i = 0; i < videos.length; i++) {
+      if (!videos[i].paused) holdVideo(videos[i], how);
+    }
+  }
+
+  document.addEventListener('playing', function(e) {
+    if (stillHolding()) holdVideo(e.target, 'started');
+  }, true);
 
   function pauseForComments() {
     var open = !!document.querySelector(SHORT_COMMENTS);
     if (open === shortCommentsOpen) return;
     shortCommentsOpen = open;
     if (open) {
-      var video = findActiveVideo();
-      logPause('comments open, setting=' + pauseShortForComments + ' video=' +
-        (!video ? 'none' : video.paused ? 'paused' : 'playing'));
-      stopWaiting();
-      if (!pauseShortForComments || !video || video.paused) return;
-      pausedForComments = { video: video, path: location.pathname, at: Date.now() };
-      setShortPlaying(video, false);
-      video.addEventListener('playing', onPlayedWhileWaiting);
-    } else if (pausedForComments) {
+      var videos = document.querySelectorAll('video');
+      var playing = 0;
+      for (var i = 0; i < videos.length; i++) playing += videos[i].paused ? 0 : 1;
+      logPause('comments open, setting=' + pauseShortForComments + ' videos=' + videos.length + ' playing=' + playing);
+      shortHold = null;
+      if (!pauseShortForComments) return;
+      var hold = shortHold = { path: location.pathname, at: Date.now() };
+      holdAll('playing at the opening');
+      HOLD_CHECKS_MS.forEach(function(after) {
+        setTimeout(function() {
+          if (shortHold === hold && shortCommentsOpen) holdAll('found playing');
+        }, after);
+      });
+    } else if (stillHolding()) {
       // Closing them mustn't start it either, if the page has that in mind.
-      var was = pausedForComments;
-      was.at = Date.now();
+      var closed = shortHold = { path: location.pathname, at: Date.now() };
       setTimeout(function() {
-        if (pausedForComments === was && !shortCommentsOpen) stopWaiting();
-      }, PAUSE_AGAIN_WITHIN_MS);
+        if (shortHold === closed) shortHold = null;
+      }, HOLD_AFTER_CLOSE_MS);
     }
   }
 
@@ -1801,6 +1815,7 @@ object FeedScript {
     if (!video) return;
     var button = null;
     if (command === 'play') {
+      shortHold = null;
       var started = video.play();
       if (started) started.catch(function() {});
     } else if (command === 'pause') {
