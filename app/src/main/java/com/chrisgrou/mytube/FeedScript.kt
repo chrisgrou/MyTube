@@ -1330,6 +1330,7 @@ object FeedScript {
     if (footer && commentPressed) footer.setAttribute('data-mytube-reply-to', '\u21aa ' + authorOf(commentPressed));
     repliedTo = commentPressed && commentPressed.isConnected ? signatureOf(commentPressed) : '';
     written = '';
+    focusLogs = 0;
     mentionAuthor(input);
     showCommentPressed();
     // More than once: the menu it was opened from takes the focus back as it closes,
@@ -1421,9 +1422,52 @@ object FeedScript {
     if (e.target === replyInput) written = replyInput.value;
     if (e.isTrusted) focusReturns = 0;
   }, true);
+  // Better than taking it back, which closes and opens the keyboard: refuse it. The page
+  // calls blur(), or focus() on something else, on a Short every so often.
+  var MAX_FOCUS_LOGS = 8;
+  var focusLogs = 0;
+
+  function keptInput() {
+    var input = document.activeElement;
+    if (!input || !input.matches || !input.matches(WRITING_INPUTS)) return null;
+    return Date.now() - lastTouchOutsideAt < TOUCH_MOVES_FOCUS_MS ? null : input;
+  }
+
+  // What led here, without the addresses of the scripts.
+  function callers() {
+    return String(new Error().stack).split('\n').slice(2, 6).map(function(line) {
+      return line.trim().replace(/https?:\/\/[^\s)]*\//g, '').replace(/^at /, '');
+    }).join(' < ');
+  }
+
+  function logFocus(what) {
+    if (focusLogs >= MAX_FOCUS_LOGS) return;
+    focusLogs++;
+    try { window.MyTubeNative.logDebug('MyTube[reply] ' + what); } catch (e) {}
+  }
+
+  var blurElement = HTMLElement.prototype.blur;
+  var focusElement = HTMLElement.prototype.focus;
+  HTMLElement.prototype.blur = function() {
+    if (this === keptInput()) return logFocus('blur refused, from ' + callers());
+    return blurElement.apply(this, arguments);
+  };
+  HTMLElement.prototype.focus = function() {
+    var input = keptInput();
+    // Between the two places to write in, it may go.
+    if (input && this !== input && !this.matches(WRITING_INPUTS)) {
+      return logFocus('focus on ' + this.tagName + '.' + this.className + ' refused, from ' + callers());
+    }
+    return focusElement.apply(this, arguments);
+  };
+
   document.addEventListener('focusout', function(e) {
     var input = e.target;
     if (!input.matches || !input.matches(WRITING_INPUTS) || Date.now() - lastTouchOutsideAt < TOUCH_MOVES_FOCUS_MS) return;
+    // Lost some other way: at this point the stack still shows what did it, if a script.
+    var inert = input.closest('[inert]');
+    logFocus('focus lost, connected=' + input.isConnected + ' shown=' + !!input.getClientRects().length +
+      ' inert=' + (inert ? inert.tagName : 'no') + ', from ' + callers());
     // Once the focus has settled. Still on it if it's the whole app that was left.
     setTimeout(function() {
       if (document.activeElement === input || !input.isConnected || !input.getClientRects().length) return;

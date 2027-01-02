@@ -1356,3 +1356,9 @@ seek στο κέντρο (το κάλυπτε το δάχτυλο). Τώρα έ�
   Το μενού του YouTube δεν ανοίγει καθόλου. `copyLink` (WebAppInterface) μόνο για `youtu.be`/`youtube.com`. Αν αποτύχει, μένει το μενού του YouTube.
 - Σύνδεσμος χωρίς `si`: `youtu.be/ID` ή `youtube.com/shorts/ID`.
 - Κανάλια και playlists μένουν ως έχουν. Αν αλλάξει η ετικέτα (άλλη γλώσσα), ανοίγει απλώς το μενού του YouTube.
+
+### 88. Το πληκτρολόγιο αναβόσβηνε (v1.34.1)
+- Log build 112: `[reply] focus taken by BODY…` συνεχώς σε Shorts. Η επαναφορά της v1.33.6 δούλευε, αλλά εκ των υστέρων: το πληκτρολόγιο έκλεινε και άνοιγε.
+- Τώρα `HTMLElement.prototype.blur` και `focus` αρνούνται όσο γράφεται σχόλιο και δεν έχει αγγιχτεί κάτι άλλο. Η επαναφορά μένει ως δίχτυ.
+- Η αιτία στο YouTube δεν εντοπίστηκε με βεβαιότητα (πιθανό `iza`/`_.Iq`: `activeElement.blur()` + `focus()`). Log: `blur refused`, `focus on … refused`,
+  ή `focus lost, connected= shown= inert=` με τη στοίβα. Αν εμφανίζεται το τρίτο, δεν είναι blur/focus: κοίτα `inert` ή μετακίνηση του στοιχείου.
