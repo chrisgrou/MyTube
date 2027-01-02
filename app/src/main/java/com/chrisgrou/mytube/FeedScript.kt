@@ -329,11 +329,14 @@ object FeedScript {
   function sortedRequest(body) {
     var token = body.continuation;
     if (typeof token !== 'string' || !body.context) return body;
-    if (sortPending && !sortPending.sent) {
+    if (token.length >= SORT_TOKEN_MAX) {
+      // The request for more of them, which is long. Every time it's written down, as the
+      // page may do that more than once for one request.
+      if (sortPending && !sortPending.from) sortPending.from = token;
+      if (!sortPending || token !== sortPending.from) return body;
       sortPending.sent = true;
       return Object.assign({}, body, { continuation: sortPending.token });
     }
-    if (token.length >= SORT_TOKEN_MAX) return body;
     var sort = null;
     try { sort = readSort(tokenBytes(token)); } catch (e) {}
     // A first page of comments, which the page is about to show.
