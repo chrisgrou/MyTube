@@ -282,6 +282,167 @@ object FeedScript {
     continuations.length = Math.min(continuations.length, 4);
   }
 
+  // Top or newest comments. The mobile site has no control for it, but the token that asks
+  // for the comments says which, and the answer to one for their first page replaces the
+  // list. So the other one is asked for where the page would ask for more of them.
+  var SORT_TOKEN_MAX = 400;
+  var SORT_TIMEOUT_MS = 6000;
+  var sorts = {};
+  var sortPending = null;
+
+  function tokenBytes(token) {
+    return atob(decodeURIComponent(token).replace(/-/g, '+').replace(/_/g, '/'));
+  }
+
+  function tokenText(bytes) {
+    return encodeURIComponent(btoa(bytes).replace(/\+/g, '-').replace(/\//g, '_'));
+  }
+
+  // Of a token for comments: their video, where the order is in it (0 top, 1 newest), and
+  // how to write it back with another. In those of Shorts it's a level deeper.
+  function readSort(bytes) {
+    var at = /\x22\x0b([\w-]{11})\x30[\x00\x01]/.exec(bytes);
+    if (at) {
+      var i = at.index + 14;
+      return {
+        video: at[1],
+        newest: bytes.charCodeAt(i) === 1,
+        section: bytes.indexOf('comments-section') >= 0,
+        write: function(newest) { return bytes.slice(0, i) + String.fromCharCode(newest ? 1 : 0) + bytes.slice(i + 1); }
+      };
+    }
+    var nested = /qgM[\w-]+(%3D)*/.exec(bytes);
+    if (!nested) return null;
+    var inner = readSort(tokenBytes(nested[0]));
+    if (!inner) return null;
+    return {
+      video: inner.video,
+      newest: inner.newest,
+      section: inner.section,
+      write: function(newest) {
+        // Same length, so nothing around it changes.
+        return bytes.replace(nested[0], tokenText(inner.write(newest)));
+      }
+    };
+  }
+
+  function sortedRequest(body) {
+    var token = body.continuation;
+    if (typeof token !== 'string' || !body.context) return body;
+    if (sortPending && !sortPending.sent) {
+      sortPending.sent = true;
+      return Object.assign({}, body, { continuation: sortPending.token });
+    }
+    if (token.length >= SORT_TOKEN_MAX) return body;
+    var sort = null;
+    try { sort = readSort(tokenBytes(token)); } catch (e) {}
+    // A first page of comments, which the page is about to show.
+    if (sort && sort.section) sorts[sort.video] = { token: token, newest: sort.newest };
+    return body;
+  }
+
+  var SORT_BOX = 'mytube-sort';
+
+  function currentVideo() {
+    var short = /^\/shorts\/([\w-]{11})/.exec(location.pathname);
+    return short ? short[1] : videoIdIn(location.href);
+  }
+
+  // What asks for more comments, at the end of the list; not for the replies to one.
+  function moreComments(panel) {
+    var all = panel.querySelectorAll('ytm-continuation-item-renderer');
+    for (var i = all.length - 1; i >= 0; i--) {
+      if (!all[i].closest('ytm-comment-thread-renderer, ytm-comment-replies-renderer')) return all[i];
+    }
+    return null;
+  }
+
+  function firstComments(panel) {
+    return Array.prototype.slice.call(panel.querySelectorAll('ytm-comment-thread-renderer'), 0, 4)
+      .map(function(c) { return c.textContent.slice(0, 80); }).join('|');
+  }
+
+  function showOrder(newest) {
+    var sort = sorts[currentVideo()];
+    if (sortPending || !sort || sort.newest === newest) return;
+    var header = document.querySelector('#' + SORT_BOX);
+    var panel = header && header.closest('ytm-engagement-panel');
+    var list = panel && panel.querySelector(COMMENTS_LIST);
+    var more = panel && moreComments(panel);
+    if (!list || !more) return;
+    var token;
+    try { token = tokenText(readSort(tokenBytes(sort.token)).write(newest)); } catch (e) { return; }
+    var pending = sortPending = { panel: panel, token: token, sent: false };
+    var before = firstComments(panel);
+    var started = Date.now();
+    sort.newest = newest;
+    list.style.opacity = '0.3';
+    var wait = setInterval(function() {
+      var done = pending.sent && firstComments(panel) !== before;
+      if (!done && Date.now() - started < SORT_TIMEOUT_MS && panel.isConnected) {
+        var bar = moreComments(panel);
+        if (!pending.sent && bar) bar.scrollIntoView({ block: 'end' });
+        return;
+      }
+      clearInterval(wait);
+      if (!done) {
+        sort.newest = !newest;
+        try { window.MyTubeNative.logDebug('MyTube[sort] nothing came, asked=' + pending.sent); } catch (e) {}
+      }
+      sortPending = null;
+      list.scrollTop = 0;
+      list.style.opacity = '';
+      applySort();
+    }, 100);
+    more.scrollIntoView({ block: 'end' });
+    applySort();
+  }
+
+  // In the header of the comments, so that it takes no room from them.
+  function applySort() {
+    var head = document.querySelector('ytm-comments-header-renderer');
+    var panel = head && head.closest('ytm-engagement-panel');
+    var header = panel && panel.querySelector('.engagement-panel-section-list-header');
+    var box = document.getElementById(SORT_BOX);
+    var sort = sorts[currentVideo()];
+    // Without more comments to ask for, there is no way to ask, and little to put in order.
+    var shown = header && sort && (sortPending || moreComments(panel));
+    if (!shown) {
+      if (box) box.remove();
+      return;
+    }
+    if (!box || box.parentNode !== header) {
+      if (box) box.remove();
+      box = document.createElement('div');
+      box.id = SORT_BOX;
+      box.style.cssText = 'display:flex;flex:0 0 auto;align-self:center;margin:0 4px 0 auto;border-radius:16px;' +
+        'background:rgba(128,128,128,0.18);padding:2px;font-size:12px;line-height:16px;font-weight:500;white-space:nowrap';
+      ['\u039a\u03bf\u03c1\u03c5\u03c6\u03b1\u03af\u03b1', '\u039d\u03b5\u03cc\u03c4\u03b5\u03c1\u03b1'].forEach(function(label, i) {
+        var option = document.createElement('div');
+        option.setAttribute('role', 'button');
+        option.textContent = label;
+        option.style.cssText = 'padding:5px 9px;border-radius:14px';
+        option.addEventListener('click', function(e) {
+          e.stopPropagation();
+          showOrder(i === 1);
+        });
+        box.appendChild(option);
+      });
+      header.insertBefore(box, header.querySelector('.close-button'));
+    }
+    for (var i = 0; i < box.children.length; i++) {
+      var on = (i === 1) === sort.newest;
+      var option = box.children[i];
+      option.setAttribute('aria-pressed', String(on));
+      setStyle(option, 'background', on ? 'rgba(128, 128, 128, 0.45)' : 'transparent');
+      setStyle(option, 'opacity', on ? '1' : '0.7');
+    }
+  }
+
+  function setStyle(element, name, value) {
+    if (element.style[name] !== value) element.style[name] = value;
+  }
+
   function findGifs(obj, found) {
     if (!obj || typeof obj !== 'object') return found;
     if (obj.commentImageAttachmentViewModel) found.push(obj.commentImageAttachmentViewModel);
@@ -418,7 +579,10 @@ object FeedScript {
   var origStringify = JSON.stringify;
   JSON.stringify = function(value) {
     var args = arguments;
-    if (value && value.continuation) keepContinuation(value);
+    if (value && value.continuation) {
+      try { value = sortedRequest(value); args = [value].concat(Array.prototype.slice.call(arguments, 1)); } catch (e) {}
+      keepContinuation(value);
+    }
     if (fastStartEnabled && adBlockEnabled && value && typeof value === 'object') {
       try {
         args = Array.prototype.slice.call(arguments);
@@ -1541,6 +1705,7 @@ object FeedScript {
     // First, as it tells where a reply that was just sent goes.
     try { applyReplyBox(); } catch (e) { console.error('MyTube applyReplyBox failed', e); }
     try { applyReplies(); } catch (e) { console.error('MyTube applyReplies failed', e); }
+    try { applySort(); } catch (e) { console.error('MyTube applySort failed', e); }
     try { reportChapters(); } catch (e) { console.error('MyTube reportChapters failed', e); }
     try { reportPullBox(); } catch (e) { console.error('MyTube reportPullBox failed', e); }
     try { reportBottom(); } catch (e) { console.error('MyTube mini failed', e); }
